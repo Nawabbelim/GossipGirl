@@ -26,13 +26,14 @@ const modal=h=>{const m=$('#modal');m.hidden=!h;document.body.classList.toggle('
 (function f(){if(document.body.classList.contains('lock')){requestAnimationFrame(f);return}x.fillStyle='rgba(5,2,3,.16)';x.fillRect(0,0,cv.width,cv.height);if(Math.random()<.12)D.push({x:Math.random()*cv.width,y:0,v:2+Math.random()*4,r:1+Math.random()*2.5});D=D.filter(d=>(d.y+=d.v)<cv.height);D.forEach(d=>{x.fillStyle='#a1000f';x.beginPath();x.ellipse(d.x,d.y,d.r,d.r*3,0,0,7);x.fill()});requestAnimationFrame(f)})()}
 
 const db=getFirestore(initializeApp(cfg));
-let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0;
+let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid;
 const post=t=>addDoc(collection(db,'meta'),{f:1,text:t,t:Date.now()}).catch(()=>{});
 const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).slice(0,20);
 const seed=()=>(([...day()].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0)%2147483646)+1;
 const ctx={get seed(){return seed()},daily:async(k,fn)=>{const r=doc(db,'meta','d_'+day()+k),s=await getDoc(r);if(s.exists())return JSON.parse(s.data().v);const v=await fn();await setDoc(r,{v:JSON.stringify(v)});return v}};
 
-signInAnonymously(getAuth()).then(u=>{uid=u.user.uid;load()}).catch(e=>gg('Firebase: '+e.message));
+if(/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent))$('#app').innerHTML='<section class=card><h2>Open in Chrome</h2><p>This in-app browser forgets who you are, and you would lose your character. Tap the ⋯ menu and choose "Open in browser" or "Open in Chrome", then add the page to your home screen.</p></section>';
+else signInAnonymously(getAuth()).then(async u=>{uid=authUid=u.user.uid;const al=await getDoc(doc(db,'alias',uid));if(al.exists())uid=al.data().old;load()}).catch(e=>gg('Firebase: '+e.message)); // alias/{browserId}.old = original player id, set by the admin to recover a lost character
 
 async function load(){
   await capAward();const c=await getDoc(doc(db,'meta','cap'));capUid=c.exists()?c.data().uid:null;
@@ -42,9 +43,16 @@ async function load(){
   roster=(await getDocs(collection(db,'users'))).docs.map(d=>({id:d.id,...d.data()}));feed=await getFeed();
   render();if(!window.tk)window.tk=setInterval(tick,1000);
 }
+async function login(){ // PIN login: works even when the browser forgets who you are
+  const ch=$('#lc').value,pin=$('#lp').value.trim(),o=(await getDocs(collection(db,'users'))).docs.find(d=>d.data().ch==ch);
+  if(!o||!pin)return gg('Pick your character and type your PIN.');
+  try{await setDoc(doc(db,'alias',authUid),{old:o.id,pin})}catch{return gg('Wrong PIN, or no PIN is set for that character.')}
+  uid=o.id;sfx.drip();load();
+}
 async function pick(){
   const taken=new Set((await getDocs(collection(db,'users'))).docs.map(d=>d.data().ch));
-  $('#app').innerHTML=`<h2>Who are you tonight?</h2><div class=chars>${CH.map(([n,id])=>`<button class=pc data-id=${id} ${taken.has(id)?'disabled':''}>${av(id)}<span>${n}</span></button>`).join('')}</div>`;
+  $('#app').innerHTML=`<section class=card><h3>Already playing?</h3><p>Choose your character and enter your PIN. Do not pick a new one.</p><select id=lc>${[...taken].map(id=>`<option value=${id}>${name(id)}</option>`).join('')}</select><input id=lp placeholder="Your PIN"><button id=lg>Log back in</button></section>
+  <section class=card><h3>New here?</h3><p>Choose a PIN first (4 or more characters). It brings you back if your browser ever forgets you.</p><input id=np placeholder="Choose a PIN"></section><h2>Pick your character</h2><div class=chars>${CH.map(([n,id])=>`<button class=pc data-id=${id} ${taken.has(id)?'disabled':''}>${av(id)}<span>${n}</span></button>`).join('')}</div>`;
 }
 async function penalty(){
   if(me.n<INIT||me.banned)return;let m=0;while(m<30&&due(last)<=Date.now()){last=due(last);m++}if(m<1)return;
@@ -61,7 +69,7 @@ async function render(){
   const head=`<div class=ticker><span>📰 ${feed[0]?esc(feed[0].text):'Spotted: nothing yet. Give me something.'}</span></div>`;
   const power=own?`<div class=power>${CAP(90)}<div><h3>Georgina's Cap</h3><p>You hold the power. ${left} hack${left==1?'':'s'} left today.</p><p>Gift pool: <b>${me.gp||0}</b> points</p><button id=hk>Hack a secret</button> <button id=gf>Gift points</button></div></div>`:'';
   let h='';
-  if(tab=='home')h=`<section class=card><div class=row>${av(me.ch)}<div><h2>${name(me.ch)}</h2><p>Loyalty <b class=pts>${pts}</b> <small>only you can see this</small></p></div></div>${power}</section>
+  if(tab=='home')h=`<section class=card><div class=row>${av(me.ch)}<div><h2>${name(me.ch)}</h2><p>Loyalty <b class=pts>${pts}</b> <small>only you can see this</small></p></div></div>${power}<details><summary>🔑 Recovery PIN</summary><input id=sp placeholder="4 or more characters"><button id=spb>Save PIN</button></details></section>
   <section class=card><h3>${onb?`Initiation: secret ${me.n+1} of ${INIT}`:'Spill, sweetie'}</h3>
   <textarea id=tx maxlength=240 placeholder="A secret. A scandal. Someone else's mess."></textarea>
   <select id=ab><option value="">About: myself, or no one in particular</option>${CH.map(([n,id])=>`<option value=${id}>About ${n}</option>`).join('')}</select>
@@ -206,10 +214,10 @@ async function play(){
 }
 
 $('#app').onclick=async e=>{
-  const pc=e.target.closest('.pc');
-  if(pc&&!pc.disabled){await setDoc(doc(db,'users',uid),{ch:pc.dataset.id,n:0,banned:false});await setDoc(doc(db,'priv',uid),{pts:100,last:Date.now()});sfx.drip();post(`${name(pc.dataset.id)} just walked in. Fresh meat.`);return load()}
+  const pc=e.target.closest('.pc');if(e.target.closest('#lg'))return login();
+  if(pc&&!pc.disabled){const pin=$('#np').value.trim();if(pin.length<4)return gg('Choose a PIN of 4 or more characters first.');await setDoc(doc(db,'pins',uid),{pin}).catch(()=>{});await setDoc(doc(db,'users',uid),{ch:pc.dataset.id,n:0,banned:false});await setDoc(doc(db,'priv',uid),{pts:100,last:Date.now()});sfx.drip();post(`${name(pc.dataset.id)} just walked in. Fresh meat.`);return load()}
   const b=e.target.closest('button');if(!b)return;if(b.dataset.t){tab=b.dataset.t;scrollTo(0,0);return render()}
-  if(b.id=='send')send();if(b.id=='pl')play();if(b.id=='hk')hack();if(b.id=='gf')giftUI();if(b.id=='cc')challenge();if(b.dataset.ca)chAct(b.dataset.ca,b.dataset.cid);if(b.dataset.w)chWin(b.dataset.w,b.dataset.cid);
+  if(b.id=='send')send();if(b.id=='spb'){const p=$('#sp').value.trim();if(p.length<4)return gg('Use 4 or more characters.');setDoc(doc(db,'pins',uid),{pin:p}).then(()=>gg('PIN saved. Remember it.')).catch(()=>gg('A PIN is already set for you.'))}if(b.id=='pl')play();if(b.id=='hk')hack();if(b.id=='gf')giftUI();if(b.id=='cc')challenge();if(b.dataset.ca)chAct(b.dataset.ca,b.dataset.cid);if(b.dataset.w)chWin(b.dataset.w,b.dataset.cid);
   if(b.dataset.j){const j=jarList.find(x=>x.id==b.dataset.j);modal(`<h3>${j.about?'About '+name(j.about):'A whisper'}</h3><blockquote>${esc(j.text)}</blockquote><p>Verdict: ${j.verdict||'not revealed yet'}</p>${hk[j.id]?'<p>🧢 Written by <b>'+name(hk[j.id])+'</b> (only you can see this)</p>':''}`)}
 };
 $('#modal').onclick=e=>{const b=e.target.closest('button');if(!b)return;if('x' in b.dataset)modal('');if(b.dataset.h)reveal(b.dataset.h);if('g' in b.dataset)gift();if('s' in b.dataset)gameStart()};
