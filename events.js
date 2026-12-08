@@ -8,22 +8,23 @@ export const EV = {
   DURATION_MIN: 60,        // how long each event stays open (minutes)
   DAY_START_HOUR: 9,       // events happen between these hours (24h clock)
   DAY_END_HOUR: 21.5,      // keep this before the 10 PM rain
-  TIME_LIMIT_SEC: 20,      // time to take the photo after pressing Start
+  TIME_LIMIT_SEC: 30,      // time to take the photo after pressing Start
   GRACE_SEC: 4,            // extra seconds allowed for the camera app to switch back
-  MISS_POINTS: 20,         // never joined: points removed per event
+  MISS_POINTS: 15,         // never joined: points removed per event
   LOSE_POINTS: 10,         // joined but no usable photo (too slow, unreadable, reused, or left): points removed
-  POINT_TIERS: [           // judge score (0-100) -> points. First row the photo reaches is used. Plus = gained, minus = lost.
+  POINT_TIERS: [     
+    { min: 100, points: +15},     // judge score (0-100) -> points. First row the photo reaches is used. Plus = gained, minus = lost.
     { min: 90, points: +3 },   // near perfect: safe, and you earn points
-    { min: 80, points: -1 },
+    { min: 80, points: 0 },
     { min: 70, points: -3 },
-    { min: 60, points: -5 },
-    { min: 50, points: -7 },
-    { min: 40, points: -8 },   // 40 is the pass mark below
-    { min: 25, points: -9 },
+    { min: 60, points: -4 },
+    { min: 50, points: -5 },
+    { min: 40, points: -6 },   // 40 is the pass mark below
+    { min: 25, points: -8 },
     { min: 0,  points: -10 },
   ],
   JUDGE: {                 // how forgiving the photo check is
-    passScore: 40,         // lower = more forgiving
+    passScore: 60,         // lower = more forgiving
     minBlob: 0.015,        // the biggest solid patch of the colour must fill this share of the photo (0.015 = 1.5%)
     whiteBalance: true,    // forgive warm/cool lighting
     rejectFlat: true,      // blocks pointing the camera at a plain colour screen
