@@ -3,6 +3,7 @@ import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.1
 import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,collection,getDocs,query,where,increment,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {cfg} from "./firebase-config.js";
 import mini from "./minigame.js";
+import {createEvents} from "./events.js";
 
 const CH=[["Blair Waldorf","blair"],["Serena van der Woodsen","serena"],["Chuck Bass","chuck"],["Nate Archibald","nate"],["Dan Humphrey","dan"],["Jenny Humphrey","jenny"],["Georgina Sparks","georgina"],["Vanessa Abrams","vanessa"],["Lily van der Woodsen","lily"],["Eric van der Woodsen","eric"],["Rufus Humphrey","rufus"],["Dorota Kishlovsky","dorota"]];
 const H5=1.8e7,INIT=3,RAIN_SPEED=1.6,GIFT_POOL=12,CAP_BONUS=8,NOVOTE=3,GRACE=12e4,MISS=5,REJECT=15,FORCE=/rain/.test(location.search),$=s=>document.querySelector(s);
@@ -26,8 +27,9 @@ const modal=h=>{const m=$('#modal');m.hidden=!h;document.body.classList.toggle('
 (function f(){if(document.body.classList.contains('lock')){requestAnimationFrame(f);return}x.fillStyle='rgba(5,2,3,.16)';x.fillRect(0,0,cv.width,cv.height);if(Math.random()<.12)D.push({x:Math.random()*cv.width,y:0,v:2+Math.random()*4,r:1+Math.random()*2.5});D=D.filter(d=>(d.y+=d.v)<cv.height);D.forEach(d=>{x.fillStyle='#a1000f';x.beginPath();x.ellipse(d.x,d.y,d.r,d.r*3,0,0,7);x.fill()});requestAnimationFrame(f)})()}
 
 const db=getFirestore(initializeApp(cfg));
-let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid;
+let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid,capSince,rainWait=0;
 const post=t=>addDoc(collection(db,'meta'),{f:1,text:t,t:Date.now()}).catch(()=>{});
+const EVT=createEvents({db,uid:()=>uid,me:()=>me,init:INIT,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
 const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).slice(0,20);
 const seed=()=>(([...day()].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0)%2147483646)+1;
 const ctx={get seed(){return seed()},daily:async(k,fn)=>{const r=doc(db,'meta','d_'+day()+k),s=await getDoc(r);if(s.exists())return JSON.parse(s.data().v);const v=await fn();await setDoc(r,{v:JSON.stringify(v)});return v}};
@@ -36,12 +38,13 @@ if(/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent))$('#app').in
 else signInAnonymously(getAuth()).then(async u=>{uid=authUid=u.user.uid;const al=await getDoc(doc(db,'alias',uid));if(al.exists())uid=al.data().old;load()}).catch(e=>gg('Firebase: '+e.message)); // alias/{browserId}.old = original player id, set by the admin to recover a lost character
 
 async function load(){
-  await capAward();const c=await getDoc(doc(db,'meta','cap'));capUid=c.exists()?c.data().uid:null;
+  await capAward();const c=await getDoc(doc(db,'meta','cap'));capUid=c.exists()?c.data().uid:null;capSince=c.exists()?(c.data().since||c.data().for):null;
   const u=await getDoc(doc(db,'users',uid));if(!u.exists())return pick();
   me=u.data();const p=(await getDoc(doc(db,'priv',uid))).data();pts=p.pts;last=p.last;hk=p.hk||{};
-  await penalty();await resolve(yday());await resolve(day());
+  if(capUid==uid&&me.gs!=capSince){me.gs=capSince;me.gp=GIFT_POOL;await updateDoc(doc(db,'users',uid),{gs:capSince,gp:GIFT_POOL});await updateDoc(doc(db,'priv',uid),{pts:increment(CAP_BONUS)});pts+=CAP_BONUS;gg(`You are the cap master: +${CAP_BONUS} points and ${GIFT_POOL} gift points.`)}
+  await penalty().catch(()=>{});await resolve(yday()).catch(()=>{});await resolve(day()).catch(()=>{});
   roster=(await getDocs(collection(db,'users'))).docs.map(d=>({id:d.id,...d.data()}));feed=await getFeed();
-  render();if(!window.tk)window.tk=setInterval(tick,1000);
+  render();EVT.settle().catch(()=>{});if(!window.tk)window.tk=setInterval(tick,1000);
 }
 async function login(){ // PIN login: works even when the browser forgets who you are
   const ch=$('#lc').value,pin=$('#lp').value.trim(),o=(await getDocs(collection(db,'users'))).docs.find(d=>d.data().ch==ch);
@@ -74,7 +77,7 @@ async function render(){
   <textarea id=tx maxlength=240 placeholder="A secret. A scandal. Someone else's mess."></textarea>
   <select id=ab><option value="">About: myself, or no one in particular</option>${CH.map(([n,id])=>`<option value=${id}>About ${n}</option>`).join('')}</select>
   <button id=send>Whisper to Gossip Girl</button>${onb?'':own?'<p>🧢 No timer for you while you hold the cap.</p>':'<p>Next secret due in <b id=cd></b> <small>(counts 8 AM to 11 PM only)</small></p>'}</section>`;
-  if(tab=='blog'){feed=await getFeed();h=`<section class="card feed"><h3>Gossip Girl's blog</h3>${feed.map(f=>`<p>${esc(f.text)}<small>${new Date(f.t).toLocaleString()}</small></p>`).join('')||'<p>Nothing yet.</p>'}</section>`}
+  if(tab=='blog'){feed=await getFeed();h=`<section class="card feed"><h3>Gossip Girl's blog</h3>${feed.map(f=>`<p>${esc(f.text)}<small>${new Date(f.t).toLocaleString()}</small></p>`).join('')||'<p>Nothing yet.</p>'}</section>${await EVT.gallery()}`}
   if(tab=='game'){
     const sc=(await getDocs(query(collection(db,'scores'),where('day','==',day())))).docs.map(x=>x.data()).sort((a,b)=>b.s-a.s),nm=id=>name(roster.find(r=>r.id==id)?.ch);
     const cs=await getCh(day());leadUid=fcmOf(sc[0]?.uid,cs);const chBox=chHTML(cs,nm,leadUid);
@@ -87,10 +90,10 @@ async function render(){
 }
 
 function tick(){
-  if(!me||me.banned)return;if(++tc%20==0){sync();if(!rainOn&&mins()>=1320)resolve(day())}if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
+  if(!me||me.banned)return;if(++tc%20==0){sync();EVT.settle().catch(()=>{});if(!rainOn&&mins()>=1320)resolve(day())}EVT.tick().catch(()=>{});if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
   if(cd){const s=Math.max(0,Math.ceil((due(last)-Date.now())/1e3));cd.textContent=(new Date().getHours()<8||new Date().getHours()>=23?'⏸ night, back at 8 AM · ':'')+[s/3600|0,(s/60|0)%60,s%60].map(v=>String(v).padStart(2,0)).join(':');cd.classList.toggle('late',s<900)}
   if(me.n>=INIT&&!busy&&Date.now()>=due(last)){busy=1;penalty().then(()=>{busy=0;render()})}
-  if(mins()<1320)rainDone=0;if(!rainOn&&!rainDone&&(FORCE||mins()>=1320))startRain();if(rainOn)step();
+  if(mins()<1320)rainDone=0;if(!rainOn&&!rainDone&&Date.now()>rainWait&&(FORCE||mins()>=1320))startRain();if(rainOn)step();
 }
 async function send(){
   const t=$('#tx').value.trim();if(t.length<5)return gg('Say something worth hearing.');
@@ -103,7 +106,8 @@ async function send(){
 // ---- chit rain: every secret of the day, one minute each, blood wipe between ----
 const rstart=d=>FORCE?T0:new Date(d+'T22:00:00').getTime(),STEP=FORCE?15e3:6e4;
 const blood=()=>{sfx.sting();const b=document.createElement('div');b.id='blood';document.body.append(b);setTimeout(()=>b.remove(),2400)};
-async function startRain(){
+async function startRain(){rainOn=1;try{await startRain0()}catch(e){console.warn(e);rainOn=0;rainWait=Date.now()+5000}}
+async function startRain0(){
   rainOn=1;const d=FORCE?day()+'-t':day(),rdoc=doc(db,'rain',d);rD=d;let r=await getDoc(rdoc);
   if(!r.exists()){
     const to=rstart(day()),raw=(await getDocs(collection(db,'secrets'))).docs.map(x=>({id:x.id,...x.data()})).filter(x=>FORCE||(x.t>=to-864e5&&x.t<to));const all=byPlayer(raw).slice(0,100);
@@ -121,7 +125,7 @@ function step(){ // voting is compulsory: the next secret only comes after you v
   if(FORCE){const k=i%rq.length;if(k!=rI){rI=k;show(k)}return}
   if(need){$('#rc')?.classList.add('alarm');snd(760,'square',.12,.07);navigator.vibrate?.(150);return}
   if(i>=rq.length&&rI==rq.length-1)return endRain();
-  if(rI<Math.min(i,rq.length-1)){const k=rI+1;pend=1;if(rI>=0){rI=k;blood();setTimeout(async()=>{await show(k);pend=0},1000)}else{rI=0;show(0).then(()=>pend=0)}}
+  if(rI<Math.min(i,rq.length-1)){const k=rI+1;pend=1;if(rI>=0){rI=k;blood();setTimeout(()=>show(k).finally(()=>pend=0),1000)}else{rI=0;show(0).finally(()=>pend=0)}}
 }
 async function sync(){
   const p=(await getDoc(doc(db,'priv',uid))).data();if(!p)return;const d=p.pts-pts;pts=p.pts;hk=p.hk||{};
@@ -141,10 +145,10 @@ async function resolve(d){ // a secret is rejected only if EVERY eligible voter 
   await updateDoc(rd,{done:true});
   const vs=(await getDocs(collection(db,'rain',d,'votes'))).docs,us=(await getDocs(collection(db,'users'))).docs.filter(x=>!x.data().banned);let bad=0;
   for(const id of ids){
-    const ref=doc(db,'secrets',id),s=(await getDoc(ref)).data(),fk=new Set(vs.filter(x=>x.id.startsWith(id+'_')&&x.data().v=='fake').map(x=>x.id.slice(id.length+1)));
+    const ref=doc(db,'secrets',id),s=(await getDoc(ref)).data();if(!s)continue;const fk=new Set(vs.filter(x=>x.id.startsWith(id+'_')&&x.data().v=='fake').map(x=>x.id.slice(id.length+1)));
     const el=us.filter(x=>x.id!=s.by&&x.data().ch!=s.about),rej=el.length>0&&el.every(x=>fk.has(x.id));
-    const vt=new Set(vs.filter(x=>x.id.startsWith(id+'_')).map(x=>x.id.slice(id.length+1)));for(const x of el)if(!vt.has(x.id))await updateDoc(doc(db,'priv',x.id),{pts:increment(-NOVOTE)});
-    if(rej){bad++;await updateDoc(doc(db,'priv',s.by),{pts:increment(-REJECT)})}
+    const vt=new Set(vs.filter(x=>x.id.startsWith(id+'_')).map(x=>x.id.slice(id.length+1)));for(const x of el)if(!vt.has(x.id))await updateDoc(doc(db,'priv',x.id),{pts:increment(-NOVOTE)}).catch(()=>{});
+    if(rej){bad++;await updateDoc(doc(db,'priv',s.by),{pts:increment(-REJECT)}).catch(()=>{})}
     await updateDoc(ref,{rev:true,verdict:rej?'rejected':'genuine'});
   }
   const m=`Tonight's rain revealed ${ids.length} secret${ids.length>1?'s':''}. ${bad?bad+' declared fake, and the liars paid.':'Every one was real.'} Find them in the jar.`;gg(m);post(m);
@@ -153,9 +157,9 @@ async function capAward(){
   const y=yday(),cd=doc(db,'meta','cap'),c=await getDoc(cd);if(c.exists()&&c.data().for>=y)return;
   const sc=(await getDocs(query(collection(db,'scores'),where('day','==',y)))).docs.map(x=>x.data()).sort((a,b)=>b.s-a.s);
   if(!sc[0])return;const cs=await getCh(y),w=fcmOf(sc[0].uid,cs),fresh=!c.exists()||c.data().uid!=w;
-  const ok=await runTransaction(db,async t=>{const g=await t.get(cd);if(g.exists()&&g.data().for>=y)return false;t.set(cd,{uid:w,for:y});return true});
+  const ok=await runTransaction(db,async t=>{const g=await t.get(cd);if(g.exists()&&g.data().for>=y)return false;t.set(cd,{uid:w,for:y,since:fresh?y:(c.data().since||y)});return true});
   if(!ok)return;
-  if(fresh){await updateDoc(doc(db,'users',w),{gp:GIFT_POOL});await updateDoc(doc(db,'priv',w),{pts:increment(CAP_BONUS)})}
+  
   post(fresh?'A new head wears Georgina\'s cap today. Watch your backs.':'The cap stays on the same head. Of course it does.');
 }
 async function hack(){
@@ -226,3 +230,5 @@ $('#rain').onclick=async e=>{
   const v=e.target.dataset.v,s=rq[rI];if(!v||!s||s.by==uid||s.about==me.ch)return;
   await setDoc(doc(db,'rain',rD,'votes',s.id+'_'+uid),{v});sfx.drip();need=false;$('#rc').classList.remove('alarm');$('#rc').innerHTML='<h2>Vote locked</h2><p>Nobody will know which way you voted. Next secret coming up.</p>';step();
 };
+
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&me){rainWait=0;tick()}});addEventListener('online',()=>{rainWait=0});
