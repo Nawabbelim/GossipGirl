@@ -28,7 +28,7 @@ export const EV = {
     whiteBalance: true,    // forgive warm/cool lighting
     rejectFlat: true,      // blocks pointing the camera at a plain colour screen
   },
-  BLOCK_REUSED_PHOTOS: true, // the same or near-identical photo cannot be used in two events
+  BLOCK_REUSED_PHOTOS: false, // the same or near-identical photo cannot be used in two events
   HASH_DISTANCE: 6,          // how different two photos must be (0-64, bigger = stricter about reuse)
   SAVE_MEMORIES: true,     // keep a small copy of each photo in the database
   SHOW_MEMORIES: false,    // true = show saved photos in the Blog tab. Off for now, saved for future use.
