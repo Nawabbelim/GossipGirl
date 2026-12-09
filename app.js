@@ -4,6 +4,7 @@ import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,collection,getDocs,query
 import {cfg} from "./firebase-config.js";
 import mini from "./minigame.js";
 import {createEvents} from "./events.js";
+import {createWheel,WHEEL,isFree,isCursed} from "./wheel.js";
 
 const CH=[["Blair Waldorf","blair"],["Serena van der Woodsen","serena"],["Chuck Bass","chuck"],["Nate Archibald","nate"],["Dan Humphrey","dan"],["Jenny Humphrey","jenny"],["Georgina Sparks","georgina"],["Vanessa Abrams","vanessa"],["Lily van der Woodsen","lily"],["Eric van der Woodsen","eric"],["Rufus Humphrey","rufus"],["Dorota Kishlovsky","dorota"]];
 const H5=1.8e7,INIT=3,RAIN_SPEED=1.6,GIFT_POOL=12,CAP_BONUS=8,NOVOTE=3,GRACE=12e4,MISS=5,REJECT=15,FORCE=/rain/.test(location.search),$=s=>document.querySelector(s);
@@ -30,6 +31,7 @@ const db=getFirestore(initializeApp(cfg));
 let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid,capSince,rainWait=0;
 const post=t=>addDoc(collection(db,'meta'),{f:1,text:t,t:Date.now()}).catch(()=>{});
 const EVT=createEvents({db,uid:()=>uid,me:()=>me,init:INIT,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
+const WHL=createWheel({db,uid:()=>uid,me:()=>me,init:INIT,day,post,gg,esc,name,roster:()=>roster,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
 const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).slice(0,20);
 const seed=()=>(([...day()].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0)%2147483646)+1;
 const ctx={get seed(){return seed()},daily:async(k,fn)=>{const r=doc(db,'meta','d_'+day()+k),s=await getDoc(r);if(s.exists())return JSON.parse(s.data().v);const v=await fn();await setDoc(r,{v:JSON.stringify(v)});return v}};
@@ -59,7 +61,7 @@ async function pick(){
 }
 async function penalty(){
   if(me.n<INIT||me.banned)return;let m=0;while(m<30&&due(last)<=Date.now()){last=due(last);m++}if(m<1)return;
-  if(capUid==uid){last=Date.now();await updateDoc(doc(db,'priv',uid),{last});return}
+  if(capUid==uid||isFree(me,'sec',day())){last=Date.now();await updateDoc(doc(db,'priv',uid),{last});return}
   pts-=MISS*m;await updateDoc(doc(db,'priv',uid),{pts,last});sfx.sting();
   gg(`You went quiet for ${m} window${m>1?'s':''}. I took points. Only you can see how many.`);
   if(pts<=0){me.banned=true;await updateDoc(doc(db,'users',uid),{banned:true});post(`${name(me.ch)} has been banished. Into the coffin they go.`)}
@@ -76,7 +78,7 @@ async function render(){
   <section class=card><h3>${onb?`Initiation: secret ${me.n+1} of ${INIT}`:'Spill, sweetie'}</h3>
   <textarea id=tx maxlength=240 placeholder="A secret. A scandal. Someone else's mess."></textarea>
   <select id=ab><option value="">About: myself, or no one in particular</option>${CH.map(([n,id])=>`<option value=${id}>About ${n}</option>`).join('')}</select>
-  <button id=send>Whisper to Gossip Girl</button>${onb?'':own?'<p>🧢 No timer for you while you hold the cap.</p>':'<p>Next secret due in <b id=cd></b> <small>(counts 8 AM to 11 PM only)</small></p>'}</section>`;
+  <button id=send>Whisper to Gossip Girl</button>${onb?'':(own||isFree(me,'sec',day()))?'<p>🧢 No secret timer for you right now.</p>':'<p>Next secret due in <b id=cd></b> <small>(counts 8 AM to 11 PM only)</small></p>'}</section>`;
   if(tab=='blog'){feed=await getFeed();h=`<section class="card feed"><h3>Gossip Girl's blog</h3>${feed.map(f=>`<p>${esc(f.text)}<small>${new Date(f.t).toLocaleString()}</small></p>`).join('')||'<p>Nothing yet.</p>'}</section>${await EVT.gallery()}`}
   if(tab=='game'){
     const sc=(await getDocs(query(collection(db,'scores'),where('day','==',day())))).docs.map(x=>x.data()).sort((a,b)=>b.s-a.s),nm=id=>name(roster.find(r=>r.id==id)?.ch);
@@ -90,7 +92,7 @@ async function render(){
 }
 
 function tick(){
-  if(!me||me.banned)return;if(++tc%20==0){sync();EVT.settle().catch(()=>{});if(!rainOn&&mins()>=1320)resolve(day())}EVT.tick().catch(()=>{});if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
+  if(!me||me.banned)return;if(++tc%20==0){sync();EVT.settle().catch(()=>{});if(!rainOn&&mins()>=1320)resolve(day())}EVT.tick().catch(()=>{});WHL.tick();if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
   if(cd){const s=Math.max(0,Math.ceil((due(last)-Date.now())/1e3));cd.textContent=(new Date().getHours()<8||new Date().getHours()>=23?'⏸ night, back at 8 AM · ':'')+[s/3600|0,(s/60|0)%60,s%60].map(v=>String(v).padStart(2,0)).join(':');cd.classList.toggle('late',s<900)}
   if(me.n>=INIT&&!busy&&Date.now()>=due(last)){busy=1;penalty().then(()=>{busy=0;render()})}
   if(mins()<1320)rainDone=0;if(!rainOn&&!rainDone&&Date.now()>rainWait&&(FORCE||mins()>=1320))startRain();if(rainOn)step();
@@ -156,11 +158,14 @@ async function resolve(d){ // a secret is rejected only if EVERY eligible voter 
 async function capAward(){
   const y=yday(),cd=doc(db,'meta','cap'),c=await getDoc(cd);if(c.exists()&&c.data().for>=y)return;
   const sc=(await getDocs(query(collection(db,'scores'),where('day','==',y)))).docs.map(x=>x.data()).sort((a,b)=>b.s-a.s);
-  if(!sc[0])return;const cs=await getCh(y),w=fcmOf(sc[0].uid,cs),fresh=!c.exists()||c.data().uid!=w;
+  const us=Object.fromEntries((await getDocs(collection(db,'users'))).docs.map(d=>[d.id,d.data()])),bad=u=>!us[u]||us[u].banned||isCursed(us[u],day()); // banned or doom-cursed players can never take the cap
+  const cs=await getCh(y),first=sc.find(s=>!bad(s.uid))?.uid;let gw=first?fcmOf(first,cs):null;if(gw&&bad(gw))gw=first;
+  const wc=await getDoc(doc(db,'meta','wc_'+y)),wcOk=wc.exists()&&!bad(wc.data().uid),w=wcOk?wc.data().uid:gw; // a wheel winner beats the game winner
+  if(!w)return;const fresh=!c.exists()||c.data().uid!=w;
   const ok=await runTransaction(db,async t=>{const g=await t.get(cd);if(g.exists()&&g.data().for>=y)return false;t.set(cd,{uid:w,for:y,since:fresh?y:(c.data().since||y)});return true});
   if(!ok)return;
-  
-  post(fresh?'A new head wears Georgina\'s cap today. Watch your backs.':'The cap stays on the same head. Of course it does.');
+  if(wcOk&&gw&&gw!=w)await updateDoc(doc(db,'priv',gw),{pts:increment(WHEEL.CAP_LOSER_POINTS)}).catch(()=>{});
+  post(wcOk?'The wheel crowned tomorrow\'s cap master. The game winner can only watch.':fresh?'A new head wears Georgina\'s cap today. Watch your backs.':'The cap stays on the same head. Of course it does.');
 }
 async function hack(){
   if(2-(me.rv?.d==day()?me.rv.n:0)<1)return gg('Out of hacks today. Georgina sleeps.');

@@ -1,6 +1,7 @@
 // ===== DOOMSDAY COLOUR EVENTS =====  Everything you may want to change is in EV below.
 import {doc,getDoc,setDoc,updateDoc,getDocs,collection,query,where,increment,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {judgeColorPhoto} from './colorEvent.js'; // the colour judge (needs colorLogic.js next to it)
+import {judgeColorPhoto} from './colorEvent.js';
+import {isFree} from './wheel.js'; // players with the wheel's event-free power skip events // the colour judge (needs colorLogic.js next to it)
 
 const C = (name, css, ink = '#000') => ({ name, css, ink });
 export const EV = {
@@ -8,28 +9,27 @@ export const EV = {
   DURATION_MIN: 60,        // how long each event stays open (minutes)
   DAY_START_HOUR: 9,       // events happen between these hours (24h clock)
   DAY_END_HOUR: 21.5,      // keep this before the 10 PM rain
-  TIME_LIMIT_SEC: 30,      // time to take the photo after pressing Start
+  TIME_LIMIT_SEC: 20,      // time to take the photo after pressing Start
   GRACE_SEC: 4,            // extra seconds allowed for the camera app to switch back
-  MISS_POINTS: 15,         // never joined: points removed per event
+  MISS_POINTS: 20,         // never joined: points removed per event
   LOSE_POINTS: 10,         // joined but no usable photo (too slow, unreadable, reused, or left): points removed
-  POINT_TIERS: [     
-    { min: 100, points: +15},     // judge score (0-100) -> points. First row the photo reaches is used. Plus = gained, minus = lost.
+  POINT_TIERS: [           // judge score (0-100) -> points. First row the photo reaches is used. Plus = gained, minus = lost.
     { min: 90, points: +3 },   // near perfect: safe, and you earn points
-    { min: 80, points: 0 },
+    { min: 80, points: -1 },
     { min: 70, points: -3 },
-    { min: 60, points: -4 },
-    { min: 50, points: -5 },
-    { min: 40, points: -6 },   // 40 is the pass mark below
-    { min: 25, points: -8 },
+    { min: 60, points: -5 },
+    { min: 50, points: -7 },
+    { min: 40, points: -8 },   // 40 is the pass mark below
+    { min: 25, points: -9 },
     { min: 0,  points: -10 },
   ],
   JUDGE: {                 // how forgiving the photo check is
-    passScore: 60,         // lower = more forgiving
+    passScore: 40,         // lower = more forgiving
     minBlob: 0.015,        // the biggest solid patch of the colour must fill this share of the photo (0.015 = 1.5%)
     whiteBalance: true,    // forgive warm/cool lighting
     rejectFlat: true,      // blocks pointing the camera at a plain colour screen
   },
-  BLOCK_REUSED_PHOTOS: false, // the same or near-identical photo cannot be used in two events
+  BLOCK_REUSED_PHOTOS: true, // the same or near-identical photo cannot be used in two events
   HASH_DISTANCE: 6,          // how different two photos must be (0-64, bigger = stricter about reuse)
   SAVE_MEMORIES: true,     // keep a small copy of each photo in the database
   SHOW_MEMORIES: false,    // true = show saved photos in the Blog tab. Off for now, saved for future use.
@@ -147,7 +147,7 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
       try {
         const me = A.me(); launchT ??= await L(); const now = Date.now();
         const e = TEST ? { id: 'test_' + A.uid(), start: 0, end: 1e15 } : schedule(A.day()).find(x => x.start >= launchT && now >= x.start && now < x.end);
-        if (!e || !me || me.banned || me.n < A.init) { btn.hidden = true; cur = null; document.body.classList.remove('evlive'); return; }
+        if (!e || !me || me.banned || me.n < A.init || isFree(me, 'ev', A.day())) { btn.hidden = true; cur = null; document.body.classList.remove('evlive'); return; }
         if (!cur || cur.id != e.id) { cur = e; joined = TEST ? false : (await getDoc(doc(A.db, 'meta', pid()))).exists(); }
         btn.hidden = joined || !box.hidden; document.body.classList.toggle('evlive', !btn.hidden);
         const lf = document.getElementById('evleft'); if (lf) { const s = Math.max(0, Math.floor((e.end - now) / 1e3)); lf.textContent = TEST ? 'forever' : `${String(s / 60 | 0).padStart(2, 0)}:${String(s % 60).padStart(2, 0)}`; }
@@ -162,7 +162,7 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
         if (!await runTransaction(A.db, async t => { if ((await t.get(rd)).exists()) return false; t.set(rd, { done: true }); return true; }).catch(() => false)) continue;
         const us = (await getDocs(collection(A.db, 'users'))).docs.filter(x => !x.data().banned && x.data().n >= A.init);
         const ps = new Map((await getDocs(query(collection(A.db, 'meta'), where('eid', '==', e.id)))).docs.map(x => [x.data().uid, x.data()]));
-        for (const u of us) { const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts) }).catch(() => {}); }
+        for (const u of us) { if (isFree(u.data(), 'ev', d)) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts) }).catch(() => {}); }
         A.post(`A doomsday event just closed. ${ps.size} of ${us.length} showed up.`);
       }
     },
