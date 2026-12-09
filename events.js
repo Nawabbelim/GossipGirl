@@ -147,7 +147,7 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
       try {
         const me = A.me(); launchT ??= await L(); const now = Date.now();
         const e = TEST ? { id: 'test_' + A.uid(), start: 0, end: 1e15 } : schedule(A.day()).find(x => x.start >= launchT && now >= x.start && now < x.end);
-        if (!e || !me || me.banned || me.n < A.init || isFree(me, 'ev', A.day())) { btn.hidden = true; cur = null; document.body.classList.remove('evlive'); return; }
+      if (!e || !me || me.banned || me.n < A.init || isFree(me, 'ev', A.day()) || A.isCap()) { btn.hidden = true; cur = null; document.body.classList.remove('evlive'); return; }
         if (!cur || cur.id != e.id) { cur = e; joined = TEST ? false : (await getDoc(doc(A.db, 'meta', pid()))).exists(); }
         btn.hidden = joined || !box.hidden; document.body.classList.toggle('evlive', !btn.hidden);
         const lf = document.getElementById('evleft'); if (lf) { const s = Math.max(0, Math.floor((e.end - now) / 1e3)); lf.textContent = TEST ? 'forever' : `${String(s / 60 | 0).padStart(2, 0)}:${String(s % 60).padStart(2, 0)}`; }
@@ -161,8 +161,9 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
         const rd = doc(A.db, 'meta', 'evr_' + e.id); if ((await getDoc(rd)).exists()) continue;
         if (!await runTransaction(A.db, async t => { if ((await t.get(rd)).exists()) return false; t.set(rd, { done: true }); return true; }).catch(() => false)) continue;
         const us = (await getDocs(collection(A.db, 'users'))).docs.filter(x => !x.data().banned && x.data().n >= A.init);
+        const holder = (await getDoc(doc(A.db, 'meta', 'capd_' + d))).data()?.uid ?? (await getDoc(doc(A.db, 'meta', 'cap'))).data()?.uid;
         const ps = new Map((await getDocs(query(collection(A.db, 'meta'), where('eid', '==', e.id)))).docs.map(x => [x.data().uid, x.data()]));
-        for (const u of us) { if (isFree(u.data(), 'ev', d)) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts) }).catch(() => {}); }
+        for (const u of us) { if (isFree(u.data(), 'ev', d) || u.id == holder) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts) }).catch(() => {}); }
         A.post(`A doomsday event just closed. ${ps.size} of ${us.length} showed up.`);
       }
     },

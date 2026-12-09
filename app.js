@@ -30,7 +30,7 @@ const modal=h=>{const m=$('#modal');m.hidden=!h;document.body.classList.toggle('
 const db=getFirestore(initializeApp(cfg));
 let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid,capSince,rainWait=0;
 const post=t=>addDoc(collection(db,'meta'),{f:1,text:t,t:Date.now()}).catch(()=>{});
-const EVT=createEvents({db,uid:()=>uid,me:()=>me,init:INIT,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
+const EVT=createEvents({db,uid:()=>uid,me:()=>me,init:INIT,isCap:()=>capUid==uid,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
 const WHL=createWheel({db,uid:()=>uid,me:()=>me,init:INIT,day,post,gg,esc,name,roster:()=>roster,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
 const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).slice(0,20);
 const seed=()=>(([...day()].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0)%2147483646)+1;
@@ -164,6 +164,7 @@ async function capAward(){
   if(!w)return;const fresh=!c.exists()||c.data().uid!=w;
   const ok=await runTransaction(db,async t=>{const g=await t.get(cd);if(g.exists()&&g.data().for>=y)return false;t.set(cd,{uid:w,for:y,since:fresh?y:(c.data().since||y)});return true});
   if(!ok)return;
+    await setDoc(doc(db,'meta','capd_'+new Date(new Date(y+'T12:00:00').getTime()+864e5).toLocaleDateString('en-CA')),{uid:w}).catch(()=>{});
   if(wcOk&&gw&&gw!=w)await updateDoc(doc(db,'priv',gw),{pts:increment(WHEEL.CAP_LOSER_POINTS)}).catch(()=>{});
   post(wcOk?'The wheel crowned tomorrow\'s cap master. The game winner can only watch.':fresh?'A new head wears Georgina\'s cap today. Watch your backs.':'The cap stays on the same head. Of course it does.');
 }
