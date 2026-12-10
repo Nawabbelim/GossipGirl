@@ -5,6 +5,7 @@ import {cfg} from "./firebase-config.js";
 import mini from "./minigame.js";
 import {createEvents} from "./events.js";
 import {createWheel,WHEEL,isFree,isCursed} from "./wheel.js";
+import {createBet} from "./bet.js";
 
 const CH=[["Blair Waldorf","blair"],["Serena van der Woodsen","serena"],["Chuck Bass","chuck"],["Nate Archibald","nate"],["Dan Humphrey","dan"],["Jenny Humphrey","jenny"],["Georgina Sparks","georgina"],["Vanessa Abrams","vanessa"],["Lily van der Woodsen","lily"],["Eric van der Woodsen","eric"],["Rufus Humphrey","rufus"],["Dorota Kishlovsky","dorota"]];
 const H5=1.8e7,INIT=3,RAIN_SPEED=1.6,GIFT_POOL=12,CAP_BONUS=8,NOVOTE=3,GRACE=12e4,MISS=5,REJECT=15,FORCE=/rain/.test(location.search),$=s=>document.querySelector(s);
@@ -32,6 +33,7 @@ let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain
 const post=t=>addDoc(collection(db,'meta'),{f:1,text:t,t:Date.now()}).catch(()=>{});
 const EVT=createEvents({db,uid:()=>uid,me:()=>me,init:INIT,isCap:()=>capUid==uid,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
 const WHL=createWheel({db,uid:()=>uid,me:()=>me,init:INIT,day,post,gg,esc,name,roster:()=>roster,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
+const BETG=createBet({db,uid:()=>uid,me:()=>me,pts:()=>pts,init:INIT,day,post,gg,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
 const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).slice(0,20);
 const seed=()=>(([...day()].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0)%2147483646)+1;
 const ctx={get seed(){return seed()},daily:async(k,fn)=>{const r=doc(db,'meta','d_'+day()+k),s=await getDoc(r);if(s.exists())return JSON.parse(s.data().v);const v=await fn();await setDoc(r,{v:JSON.stringify(v)});return v}};
@@ -86,19 +88,24 @@ async function render(){
     h=`<section class=card><h3>${esc(mini.name)}</h3><p>A new game every day. Highest score before midnight steals the cap.</p><button id=pl>Play today's game</button></section>${power}
     ${chBox}<section class=card><h3>Today's scores</h3>${sc.map(s=>`<div class=lb><span>${nm(s.uid)}</span><b>${s.s}</b></div>`).join('')||'<p>No one has played yet.</p>'}</section>`;
   }
-  if(tab=='jar'){const js=(await getDocs(query(collection(db,'secrets'),where('rev','==',true)))).docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.t-a.t);for(const id of Object.keys(hk))if(!js.some(x=>x.id==id)){const g=await getDoc(doc(db,'secrets',id));if(g.exists())js.push({id,...g.data()})}js.sort((a,b)=>b.t-a.t);jarList=js;h=`<section class=card><h3>🫙 The jar</h3><p>Every secret I have revealed. Tap a chit to read it.</p><div class=jar>${js.map(s=>`<button class=slip data-j=${s.id}>${esc(s.text.slice(0,48))}…<small>${s.verdict||'not revealed yet'}${hk[s.id]?' · 🧢 '+name(hk[s.id]):''}</small></button>`).join('')||'<p>The jar is empty.</p>'}</div></section>`}
+  if(tab=='jar'){const js=(await getDocs(query(collection(db,'secrets'),where('rev','==',true)))).docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.t-a.t);for(const id of Object.keys(hk))if(!js.some(x=>x.id==id)){const g=await getDoc(doc(db,'secrets',id));if(g.exists())js.push({id,...g.data()})}js.sort((a,b)=>b.t-a.t);for(let i=js.length-1;i>=0;i--)if(js.findIndex(y=>y.by==js[i].by&&y.text.trim().toLowerCase()==js[i].text.trim().toLowerCase())<i)js.splice(i,1);jarList=js;h=`<section class=card><h3>🫙 The jar</h3><p>Every secret I have revealed. Tap a chit to read it.</p><div class=jar>${js.map(s=>`<button class=slip data-j=${s.id}>${esc(s.text.slice(0,48))}…<small>${s.verdict||'not revealed yet'}${hk[s.id]?' · 🧢 '+name(hk[s.id]):''}</small></button>`).join('')||'<p>The jar is empty.</p>'}</div></section>`}
   if(tab=='crew')h=`<div class=crew>${roster.map(u=>`<section class=card>${av(u.ch,u.banned)}<b>${name(u.ch)}</b><p>${u.id==capUid?CAP(32)+' Holds the cap':u.banned?'⚰️ In the coffin':'Still in the game'}</p></section>`).join('')}</div>`;
   $('#app').innerHTML=head+h+(onb?'':`<nav class=tabs>${[['home','Whisper'],['blog','Blog'],['jar','Jar'],['game','Game'],['crew','Crew']].map(([k,l])=>`<button data-t=${k} class="${tab==k?'on':''}">${l}</button>`).join('')}</nav>`);
 }
 
 function tick(){
-  if(!me||me.banned)return;if(++tc%20==0){sync();EVT.settle().catch(()=>{});if(!rainOn&&mins()>=1320)resolve(day())}EVT.tick().catch(()=>{});WHL.tick();if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
+  if(!me||me.banned)return;if(++tc%20==0){sync();EVT.settle().catch(()=>{});if(!rainOn&&mins()>=1320)resolve(day())}EVT.tick().catch(()=>{});WHL.tick();BETG.tick();if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
   if(cd){const s=Math.max(0,Math.ceil((due(last)-Date.now())/1e3));cd.textContent=(new Date().getHours()<8||new Date().getHours()>=23?'⏸ night, back at 8 AM · ':'')+[s/3600|0,(s/60|0)%60,s%60].map(v=>String(v).padStart(2,0)).join(':');cd.classList.toggle('late',s<900)}
   if(me.n>=INIT&&!busy&&Date.now()>=due(last)){busy=1;penalty().then(()=>{busy=0;render()})}
   if(mins()<1320)rainDone=0;if(!rainOn&&!rainDone&&Date.now()>rainWait&&(FORCE||mins()>=1320))startRain();if(rainOn)step();
 }
+let sending=0;
 async function send(){
-  const t=$('#tx').value.trim();if(t.length<5)return gg('Say something worth hearing.');
+  if(sending)return;const t=$('#tx').value.trim();if(t.length<5)return gg('Say something worth hearing.');
+  sending=1;$('#send').disabled=true;$('#tx').value='';
+  try{await sendNow(t)}catch(e){$('#tx').value=t;$('#send').disabled=false;gg('Could not send. Try again.')}finally{sending=0}
+}
+async function sendNow(t){
   await addDoc(collection(db,'secrets'),{text:t,by:uid,about:$('#ab').value,t:Date.now()});
   me.n++;last=Date.now();await updateDoc(doc(db,'users',uid),{n:me.n});await updateDoc(doc(db,'priv',uid),{last});
   sfx.drip();if(me.n==INIT){gg('Initiation done. Now I own all of you. xoxo');post(`${name(me.ch)} finished initiation. I now own their first secrets.`)}else{snark();if(me.n>INIT)post('A fresh whisper just landed in my inbox. Someone is feeling brave.')}
@@ -112,7 +119,7 @@ async function startRain(){rainOn=1;try{await startRain0()}catch(e){console.warn
 async function startRain0(){
   rainOn=1;const d=FORCE?day()+'-t':day(),rdoc=doc(db,'rain',d);rD=d;let r=await getDoc(rdoc);
   if(!r.exists()){
-    const to=rstart(day()),raw=(await getDocs(collection(db,'secrets'))).docs.map(x=>({id:x.id,...x.data()})).filter(x=>FORCE||(x.t>=to-864e5&&x.t<to));const all=byPlayer(raw).slice(0,100);
+    const to=rstart(day()),raw=(await getDocs(collection(db,'secrets'))).docs.map(x=>({id:x.id,...x.data()})).filter(x=>FORCE||(x.t>=to-864e5&&x.t<to));const all=byPlayer(raw.filter((x,i,a)=>a.findIndex(y=>y.by==x.by&&y.text.trim().toLowerCase()==x.text.trim().toLowerCase())==i)).slice(0,100);
     if(!all.length){rainOn=0;rainDone=1;return}
     await setDoc(rdoc,{ids:all.map(x=>x.id),done:false});r=await getDoc(rdoc);
   }
@@ -164,7 +171,7 @@ async function capAward(){
   if(!w)return;const fresh=!c.exists()||c.data().uid!=w;
   const ok=await runTransaction(db,async t=>{const g=await t.get(cd);if(g.exists()&&g.data().for>=y)return false;t.set(cd,{uid:w,for:y,since:fresh?y:(c.data().since||y)});return true});
   if(!ok)return;
-    await setDoc(doc(db,'meta','capd_'+new Date(new Date(y+'T12:00:00').getTime()+864e5).toLocaleDateString('en-CA')),{uid:w}).catch(()=>{});
+  await setDoc(doc(db,'meta','capd_'+new Date(new Date(y+'T12:00:00').getTime()+864e5).toLocaleDateString('en-CA')),{uid:w}).catch(()=>{}); // remembers who held the cap each day (events use this)
   if(wcOk&&gw&&gw!=w)await updateDoc(doc(db,'priv',gw),{pts:increment(WHEEL.CAP_LOSER_POINTS)}).catch(()=>{});
   post(wcOk?'The wheel crowned tomorrow\'s cap master. The game winner can only watch.':fresh?'A new head wears Georgina\'s cap today. Watch your backs.':'The cap stays on the same head. Of course it does.');
 }
