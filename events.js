@@ -163,7 +163,7 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
         const us = (await getDocs(collection(A.db, 'users'))).docs.filter(x => !x.data().banned && x.data().n >= A.init);
         const holder = (await getDoc(doc(A.db, 'meta', 'capd_' + d))).data()?.uid ?? (await getDoc(doc(A.db, 'meta', 'cap'))).data()?.uid;
         const ps = new Map((await getDocs(query(collection(A.db, 'meta'), where('eid', '==', e.id)))).docs.map(x => [x.data().uid, x.data()]));
-        for (const u of us) { if (isFree(u.data(), 'ev', d) || u.id == holder) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts) }).catch(() => {}); }
+        for (const u of us) { if (isFree(u.data(), 'ev', d) || u.id == holder) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts), ...A.plg(u.id, `Event ${d}: ${pts > 0 ? '+' : ''}${pts}`) }).catch(() => {}); }
         A.post(`A doomsday event just closed. ${ps.size} of ${us.length} showed up.`);
       }
     },

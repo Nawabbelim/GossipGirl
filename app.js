@@ -29,12 +29,13 @@ const modal=h=>{const m=$('#modal');m.hidden=!h;document.body.classList.toggle('
 (function f(){if(document.body.classList.contains('lock')){requestAnimationFrame(f);return}x.fillStyle='rgba(5,2,3,.16)';x.fillRect(0,0,cv.width,cv.height);if(Math.random()<.12)D.push({x:Math.random()*cv.width,y:0,v:2+Math.random()*4,r:1+Math.random()*2.5});D=D.filter(d=>(d.y+=d.v)<cv.height);D.forEach(d=>{x.fillStyle='#a1000f';x.beginPath();x.ellipse(d.x,d.y,d.r,d.r*3,0,0,7);x.fill()});requestAnimationFrame(f)})()}
 
 const db=getFirestore(initializeApp(cfg));
-let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid,capSince,rainWait=0;
+let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid,capSince,rainWait=0,plog={},joining=0;
 const post=t=>addDoc(collection(db,'meta'),{f:1,text:t,t:Date.now()}).catch(()=>{});
-const EVT=createEvents({db,uid:()=>uid,me:()=>me,init:INIT,isCap:()=>capUid==uid,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
-const WHL=createWheel({db,uid:()=>uid,me:()=>me,init:INIT,day,post,gg,esc,name,roster:()=>roster,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
-const BETG=createBet({db,uid:()=>uid,me:()=>me,pts:()=>pts,init:INIT,day,post,gg,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
-const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).slice(0,20);
+const plg=(u,t)=>({['log.'+Date.now()+'_'+Math.random().toString(36).slice(2,5)]:t}); // private points-history note, saved together with the points change
+const EVT=createEvents({plg,db,uid:()=>uid,me:()=>me,init:INIT,isCap:()=>capUid==uid,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
+const WHL=createWheel({plg,db,uid:()=>uid,me:()=>me,init:INIT,day,post,gg,esc,name,roster:()=>roster,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
+const BETG=createBet({plg,db,uid:()=>uid,me:()=>me,pts:()=>pts,init:INIT,day,post,gg,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
+const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).filter((f,i,a)=>!a.slice(0,i).some(g=>g.text==f.text&&Math.abs(g.t-f.t)<9e4)).slice(0,20);
 const seed=()=>(([...day()].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0)%2147483646)+1;
 const ctx={get seed(){return seed()},daily:async(k,fn)=>{const r=doc(db,'meta','d_'+day()+k),s=await getDoc(r);if(s.exists())return JSON.parse(s.data().v);const v=await fn();await setDoc(r,{v:JSON.stringify(v)});return v}};
 
@@ -44,8 +45,8 @@ else signInAnonymously(getAuth()).then(async u=>{uid=authUid=u.user.uid;const al
 async function load(){
   await capAward();const c=await getDoc(doc(db,'meta','cap'));capUid=c.exists()?c.data().uid:null;capSince=c.exists()?(c.data().since||c.data().for):null;
   const u=await getDoc(doc(db,'users',uid));if(!u.exists())return pick();
-  me=u.data();const p=(await getDoc(doc(db,'priv',uid))).data();pts=p.pts;last=p.last;hk=p.hk||{};
-  if(capUid==uid&&me.gs!=capSince){me.gs=capSince;me.gp=GIFT_POOL;await updateDoc(doc(db,'users',uid),{gs:capSince,gp:GIFT_POOL});await updateDoc(doc(db,'priv',uid),{pts:increment(CAP_BONUS)});pts+=CAP_BONUS;gg(`You are the cap master: +${CAP_BONUS} points and ${GIFT_POOL} gift points.`)}
+  me=u.data();const p=(await getDoc(doc(db,'priv',uid))).data();pts=p.pts;last=p.last;hk=p.hk||{};plog=p.log||{};
+  if(capUid==uid&&me.gs!=capSince){me.gs=capSince;me.gp=GIFT_POOL;await updateDoc(doc(db,'users',uid),{gs:capSince,gp:GIFT_POOL});await updateDoc(doc(db,'priv',uid),{pts:increment(CAP_BONUS),...plg(uid,`Became cap master: +${CAP_BONUS}`)});pts+=CAP_BONUS;gg(`You are the cap master: +${CAP_BONUS} points and ${GIFT_POOL} gift points.`)}
   await penalty().catch(()=>{});await resolve(yday()).catch(()=>{});await resolve(day()).catch(()=>{});
   roster=(await getDocs(collection(db,'users'))).docs.map(d=>({id:d.id,...d.data()}));feed=await getFeed();
   render();EVT.settle().catch(()=>{});if(!window.tk)window.tk=setInterval(tick,1000);
@@ -64,7 +65,7 @@ async function pick(){
 async function penalty(){
   if(me.n<INIT||me.banned)return;let m=0;while(m<30&&due(last)<=Date.now()){last=due(last);m++}if(m<1)return;
   if(capUid==uid||isFree(me,'sec',day())){last=Date.now();await updateDoc(doc(db,'priv',uid),{last});return}
-  pts-=MISS*m;await updateDoc(doc(db,'priv',uid),{pts,last});sfx.sting();
+  pts-=MISS*m;await updateDoc(doc(db,'priv',uid),{pts,last,...plg(uid,`Missed ${m} secret window(s): -${MISS*m}`)});sfx.sting();
   gg(`You went quiet for ${m} window${m>1?'s':''}. I took points. Only you can see how many.`);
   if(pts<=0){me.banned=true;await updateDoc(doc(db,'users',uid),{banned:true});post(`${name(me.ch)} has been banished. Into the coffin they go.`)}
 }
@@ -76,7 +77,7 @@ async function render(){
   const head=`<div class=ticker><span>📰 ${feed[0]?esc(feed[0].text):'Spotted: nothing yet. Give me something.'}</span></div>`;
   const power=own?`<div class=power>${CAP(90)}<div><h3>Georgina's Cap</h3><p>You hold the power. ${left} hack${left==1?'':'s'} left today.</p><p>Gift pool: <b>${me.gp||0}</b> points</p><button id=hk>Hack a secret</button> <button id=gf>Gift points</button></div></div>`:'';
   let h='';
-  if(tab=='home')h=`<section class=card><div class=row>${av(me.ch)}<div><h2>${name(me.ch)}</h2><p>Loyalty <b class=pts>${pts}</b> <small>only you can see this</small></p></div></div>${power}<details><summary>🔑 Recovery PIN</summary><input id=sp placeholder="4 or more characters"><button id=spb>Save PIN</button></details></section>
+  if(tab=='home')h=`<section class=card><div class=row>${av(me.ch)}<div><h2>${name(me.ch)}</h2><p>Loyalty <b class=pts>${pts}</b> <small>only you can see this</small></p></div></div>${power}<details><summary>📒 Points history</summary>${histHTML()}</details><details><summary>🔑 Recovery PIN</summary><input id=sp placeholder="4 or more characters"><button id=spb>Save PIN</button></details></section>
   <section class=card><h3>${onb?`Initiation: secret ${me.n+1} of ${INIT}`:'Spill, sweetie'}</h3>
   <textarea id=tx maxlength=240 placeholder="A secret. A scandal. Someone else's mess."></textarea>
   <select id=ab><option value="">About: myself, or no one in particular</option>${CH.map(([n,id])=>`<option value=${id}>About ${n}</option>`).join('')}</select>
@@ -137,7 +138,7 @@ function step(){ // voting is compulsory: the next secret only comes after you v
   if(rI<Math.min(i,rq.length-1)){const k=rI+1;pend=1;if(rI>=0){rI=k;blood();setTimeout(()=>show(k).finally(()=>pend=0),1000)}else{rI=0;show(0).finally(()=>pend=0)}}
 }
 async function sync(){
-  const p=(await getDoc(doc(db,'priv',uid))).data();if(!p)return;const d=p.pts-pts;pts=p.pts;hk=p.hk||{};
+  const p=(await getDoc(doc(db,'priv',uid))).data();if(!p)return;const d=p.pts-pts;pts=p.pts;hk=p.hk||{};plog=p.log||{};
   if(pts<=0&&!me.banned){me.banned=true;await updateDoc(doc(db,'users',uid),{banned:true});post(`${name(me.ch)} has been banished. Into the coffin they go.`);return render()}
   if(d){gg(`Your loyalty changed by ${d>0?'+':''}${d}.`);if(!rainOn&&$('#modal').hidden)render()}
 }
@@ -156,8 +157,8 @@ async function resolve(d){ // a secret is rejected only if EVERY eligible voter 
   for(const id of ids){
     const ref=doc(db,'secrets',id),s=(await getDoc(ref)).data();if(!s)continue;const fk=new Set(vs.filter(x=>x.id.startsWith(id+'_')&&x.data().v=='fake').map(x=>x.id.slice(id.length+1)));
     const el=us.filter(x=>x.id!=s.by&&x.data().ch!=s.about),rej=el.length>0&&el.every(x=>fk.has(x.id));
-    const vt=new Set(vs.filter(x=>x.id.startsWith(id+'_')).map(x=>x.id.slice(id.length+1)));for(const x of el)if(!vt.has(x.id))await updateDoc(doc(db,'priv',x.id),{pts:increment(-NOVOTE)}).catch(()=>{});
-    if(rej){bad++;await updateDoc(doc(db,'priv',s.by),{pts:increment(-REJECT)}).catch(()=>{})}
+    const vt=new Set(vs.filter(x=>x.id.startsWith(id+'_')).map(x=>x.id.slice(id.length+1)));for(const x of el)if(!vt.has(x.id))await updateDoc(doc(db,'priv',x.id),{pts:increment(-NOVOTE),...plg(x.id,`Skipped a rain vote: -${NOVOTE}`)}).catch(()=>{});
+    if(rej){bad++;await updateDoc(doc(db,'priv',s.by),{pts:increment(-REJECT),...plg(s.by,`Your secret was rejected as fake: -${REJECT}`)}).catch(()=>{})}
     await updateDoc(ref,{rev:true,verdict:rej?'rejected':'genuine'});
   }
   const m=`Tonight's rain revealed ${ids.length} secret${ids.length>1?'s':''}. ${bad?bad+' declared fake, and the liars paid.':'Every one was real.'} Find them in the jar.`;gg(m);post(m);
@@ -171,8 +172,8 @@ async function capAward(){
   if(!w)return;const fresh=!c.exists()||c.data().uid!=w;
   const ok=await runTransaction(db,async t=>{const g=await t.get(cd);if(g.exists()&&g.data().for>=y)return false;t.set(cd,{uid:w,for:y,since:fresh?y:(c.data().since||y)});return true});
   if(!ok)return;
-  await setDoc(doc(db,'meta','capd_'+new Date(new Date(y+'T12:00:00').getTime()+864e5).toLocaleDateString('en-CA')),{uid:w}).catch(()=>{}); // remembers who held the cap each day (events use this)
-  if(wcOk&&gw&&gw!=w)await updateDoc(doc(db,'priv',gw),{pts:increment(WHEEL.CAP_LOSER_POINTS)}).catch(()=>{});
+    await setDoc(doc(db,'meta','capd_'+new Date(new Date(y+'T12:00:00').getTime()+864e5).toLocaleDateString('en-CA')),{uid:w}).catch(()=>{});
+  if(wcOk&&gw&&gw!=w)await updateDoc(doc(db,'priv',gw),{pts:increment(WHEEL.CAP_LOSER_POINTS),...plg(gw,`Lost the cap to a wheel winner: +${WHEEL.CAP_LOSER_POINTS}`)}).catch(()=>{});
   post(wcOk?'The wheel crowned tomorrow\'s cap master. The game winner can only watch.':fresh?'A new head wears Georgina\'s cap today. Watch your backs.':'The cap stays on the same head. Of course it does.');
 }
 async function hack(){
@@ -215,13 +216,14 @@ async function chWin(w,id){
   if(C.v[o]){if(C.v[o]==w){await updateDoc(r,{st:'done',win:w});post(`${name(roster.find(u=>u.id==w).ch)} won the challenge and is now tomorrow's cap master.`)}else{await updateDoc(r,{v:{}});gg('You two disagree. Both pick again.')}}
   render();
 }
+function histHTML(){return Object.entries(plog).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,30).map(([k,v])=>`<p class=hist>${new Date(+k.split('_')[0]).toLocaleString()} · ${esc(v)}</p>`).join('')||'<p class=hist>Nothing recorded yet.</p>'}
 function giftUI(){
   if(!(me.gp>0))return gg('Your gift pool is empty.');
   modal(`<h3>${CAP(28)} Gift points</h3><p>Pool left: <b>${me.gp}</b></p><select id=gt>${roster.filter(u=>u.id!=uid&&!u.banned).map(u=>`<option value=${u.id}>${name(u.ch)}</option>`).join('')}</select><input id=ga type=number inputmode=numeric min=1 max=${me.gp} placeholder="How many points?"><button data-g>Gift</button>`);
 }
 async function gift(){
   const n=Math.floor(+$('#ga').value),to=$('#gt').value;if(!to||!(n>=1)||n>me.gp)return gg('Pick someone and a valid amount.');
-  me.gp-=n;await updateDoc(doc(db,'users',uid),{gp:me.gp});await updateDoc(doc(db,'priv',to),{pts:increment(n)});
+  me.gp-=n;await updateDoc(doc(db,'users',uid),{gp:me.gp});await updateDoc(doc(db,'priv',to),{pts:increment(n),...plg(to,`Gift from the cap master: +${n}`)});
   sfx.drip();modal('');gg(`Gifted. ${me.gp} left in your pool.`);post(`The cap master just gifted loyalty to ${name(roster.find(u=>u.id==to).ch)}.`);render();
 }
 async function play(){
@@ -232,7 +234,7 @@ async function play(){
 
 $('#app').onclick=async e=>{
   const pc=e.target.closest('.pc');if(e.target.closest('#lg'))return login();
-  if(pc&&!pc.disabled){const pin=$('#np').value.trim();if(pin.length<4)return gg('Choose a PIN of 4 or more characters first.');await setDoc(doc(db,'pins',uid),{pin}).catch(()=>{});await setDoc(doc(db,'users',uid),{ch:pc.dataset.id,n:0,banned:false});await setDoc(doc(db,'priv',uid),{pts:100,last:Date.now()});sfx.drip();post(`${name(pc.dataset.id)} just walked in. Fresh meat.`);return load()}
+  if(pc&&!pc.disabled){if(joining)return;const pin=$('#np').value.trim();if(pin.length<4)return gg('Choose a PIN of 4 or more characters first.');joining=1;await setDoc(doc(db,'pins',uid),{pin}).catch(()=>{});await setDoc(doc(db,'users',uid),{ch:pc.dataset.id,n:0,banned:false});await setDoc(doc(db,'priv',uid),{pts:100,last:Date.now()});sfx.drip();post(`${name(pc.dataset.id)} just walked in. Fresh meat.`);return load()}
   const b=e.target.closest('button');if(!b)return;if(b.dataset.t){tab=b.dataset.t;scrollTo(0,0);return render()}
   if(b.id=='send')send();if(b.id=='spb'){const p=$('#sp').value.trim();if(p.length<4)return gg('Use 4 or more characters.');setDoc(doc(db,'pins',uid),{pin:p}).then(()=>gg('PIN saved. Remember it.')).catch(()=>gg('A PIN is already set for you.'))}if(b.id=='pl')play();if(b.id=='hk')hack();if(b.id=='gf')giftUI();if(b.id=='cc')challenge();if(b.dataset.ca)chAct(b.dataset.ca,b.dataset.cid);if(b.dataset.w)chWin(b.dataset.w,b.dataset.cid);
   if(b.dataset.j){const j=jarList.find(x=>x.id==b.dataset.j);modal(`<h3>${j.about?'About '+name(j.about):'A whisper'}</h3><blockquote>${esc(j.text)}</blockquote><p>Verdict: ${j.verdict||'not revealed yet'}</p>${hk[j.id]?'<p>🧢 Written by <b>'+name(hk[j.id])+'</b> (only you can see this)</p>':''}`)}

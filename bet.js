@@ -78,7 +78,7 @@ ${can ? `<div class=dtctl><div class=dtamt id=dtn>${v}</div><p id=dtsum>Win: +${
     if (flipping) return; flipping = 1; const me = await fresh();
     if (!ready(me) || bet < BET.MIN_BET || bet > BET.MAX_BET || bet > A.pts() - 1) { flipping = 0; return page(); }
     const win = FORCE === 'win' ? true : FORCE === 'lose' ? false : crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32 < BET.WIN_CHANCE;
-    if (!TEST) { await updateDoc(uref(), { dtLast: A.day() }); me.dtLast = A.day(); await updateDoc(doc(A.db, 'priv', A.uid()), { pts: increment(win ? bet : -bet) }); } // saved before the coin moves, so refreshing cannot cancel it
+    if (!TEST) { await updateDoc(uref(), { dtLast: A.day() }); me.dtLast = A.day(); await updateDoc(doc(A.db, 'priv', A.uid()), { pts: increment(win ? bet : -bet), ...A.plg(A.uid(), `Coin flip ${win ? 'won +' : 'lost -'}${bet}`) }); } // saved before the coin moves, so refreshing cannot cancel it
     box.querySelector('.dtq').classList.add('go'); box.querySelector('.whx').hidden = true;
     const coin = box.querySelector('.dtcoin'), toss = box.querySelector('.dttoss'), fs = BET.FLIP_SECONDS;
     coin.style.setProperty('--fs', fs + 's'); toss.style.setProperty('--fs', fs + 's'); toss.classList.add('up'); void coin.offsetWidth;

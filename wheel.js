@@ -107,7 +107,7 @@ export function createWheel(A) {
   }
   async function apply(it) { // writes the prize to the database
     const u = uref(), from = addDays(1);
-    if (it.type == 'points') { await updateDoc(doc(A.db, 'priv', A.uid()), { pts: increment(it.value) }); return { kind: it.value > 0 ? 'good' : 'bad' }; }
+    if (it.type == 'points') { await updateDoc(doc(A.db, 'priv', A.uid()), { pts: increment(it.value), ...A.plg(A.uid(), 'Wheel prize: ' + (it.value > 0 ? '+' : '') + it.value) }); return { kind: it.value > 0 ? 'good' : 'bad' }; }
     if (it.type == 'spy' || it.type == 'eventFree' || it.type == 'secretFree') { await updateDoc(u, { ['fx.' + { spy: 'spy', eventFree: 'ev', secretFree: 'sec' }[it.type]]: [from, addDays(it.days)] }); return { kind: 'good' }; }
     if (it.type == 'punish') { await updateDoc(u, { pun: increment(1) }); return { kind: 'good' }; }
     if (it.type == 'doom') { await updateDoc(u, { curse: addDays(it.days) }); A.post(`${A.who(A.uid())} spun the wheel and drew the DOOM CURSE. No crown for ${it.days} days.`); return { kind: 'doom' }; }
@@ -115,7 +115,7 @@ export function createWheel(A) {
       const ref = doc(A.db, 'meta', 'wc_' + today());
       const got = !isCursed(A.me(), from) && await runTransaction(A.db, async t => { if ((await t.get(ref)).exists()) return false; t.set(ref, { uid: A.uid(), t: Date.now() }); return true; });
       if (got) { await updateDoc(u, { capFor: from }); A.post('The wheel has picked tomorrow\'s cap master. The game no longer matters.'); return { kind: 'good', extra: 'You will be cap master tomorrow, whatever the game says.' }; }
-      await updateDoc(doc(A.db, 'priv', A.uid()), { pts: increment(it.value) }); return { kind: 'good', extra: `The crown is taken or you are cursed, so you get ${it.value} points instead.` };
+      await updateDoc(doc(A.db, 'priv', A.uid()), { pts: increment(it.value), ...A.plg(A.uid(), 'Wheel prize: ' + (it.value > 0 ? '+' : '') + it.value) }); return { kind: 'good', extra: `The crown is taken or you are cursed, so you get ${it.value} points instead.` };
     }
   }
   async function spin() {
@@ -150,7 +150,7 @@ export function createWheel(A) {
   const punishUI = () => { box.innerHTML = `<div class=evembers></div><div class=whq><button class="whx evghost" data-back>← Back</button><h2 class=evglitch data-t="PUNISH">PUNISH</h2><p class=whtag>Choose who loses ${PV()} points. This cannot be undone.</p>${A.roster().filter(u => u.id != A.uid() && !u.banned).map(u => `<button class=evhuge data-pu=${u.id}>🔪 ${A.esc(A.name(u.ch))}</button>`).join('')}</div>`; };
   async function punish(id) {
     const me = await fresh(); if (!(me.pun > 0)) return page();
-    await updateDoc(uref(), { pun: increment(-1) }); await updateDoc(doc(A.db, 'priv', id), { pts: increment(-PV()) });
+    await updateDoc(uref(), { pun: increment(-1) }); await updateDoc(doc(A.db, 'priv', id), { pts: increment(-PV()), ...A.plg(id, 'Punished with a wheel power: -' + PV()) });
     sfx.bad(); A.post(`Someone just used the wheel to punish ${A.who(id)}. ${PV()} points gone.`); A.gg(`${A.who(id)} lost ${PV()} points.`); await fresh(); page(`Done. ${A.who(id)} will feel it.`);
   }
   btn.onclick = async () => { box.hidden = false; document.body.classList.add('lock'); await fresh(); page(); };
