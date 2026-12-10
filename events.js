@@ -27,7 +27,7 @@ export const EV = {
     passScore: 40,         // lower = more forgiving
     minBlob: 0.015,        // the biggest solid patch of the colour must fill this share of the photo (0.015 = 1.5%)
     whiteBalance: true,    // forgive warm/cool lighting
-    rejectFlat: true,      // blocks pointing the camera at a plain colour screen
+    rejectFlat: false,      // blocks pointing the camera at a plain colour screen
   },
   BLOCK_REUSED_PHOTOS: true, // the same or near-identical photo cannot be used in two events
   HASH_DISTANCE: 6,          // how different two photos must be (0-64, bigger = stricter about reuse)
