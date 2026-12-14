@@ -1,6 +1,6 @@
 // ===== WHEEL OF DOOM =====  One spin per player per day. Add, remove or edit wheel items in WHEEL.ITEMS below.
 // (The look re-uses a few styles from events.js, so keep both files together.)
-import {doc,getDoc,updateDoc,query,collection,where,onSnapshot,increment,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {doc,getDoc,getDocs,updateDoc,query,collection,where,onSnapshot,increment,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 export const WHEEL = {
   SPIN_SECONDS: 6,                 // how long the wheel spins
@@ -110,8 +110,15 @@ export function createWheel(A) {
     if (it.type == 'points') { await updateDoc(doc(A.db, 'priv', A.uid()), { pts: increment(it.value), ...A.plg(A.uid(), 'Wheel prize: ' + (it.value > 0 ? '+' : '') + it.value) }); return { kind: it.value > 0 ? 'good' : 'bad' }; }
     if (it.type == 'spy' || it.type == 'eventFree' || it.type == 'secretFree') { await updateDoc(u, { ['fx.' + { spy: 'spy', eventFree: 'ev', secretFree: 'sec' }[it.type]]: [from, addDays(it.days)] }); return { kind: 'good' }; }
     if (it.type == 'punish') { await updateDoc(u, { pun: increment(1) }); return { kind: 'good' }; }
-    if (it.type == 'doom') { await updateDoc(u, { curse: addDays(it.days) }); A.post(`${A.who(A.uid())} spun the wheel and drew the DOOM CURSE. No crown for ${it.days} days.`); return { kind: 'doom' }; }
+    if (it.type == 'doom') {
+      const stacked = isCursed(A.me(), today()), end = stacked ? A.me().curse : addDays(it.days); // the curse never stacks: it still ends 7 days after it first landed
+      if (!stacked) await updateDoc(u, { curse: end });
+      const live = (await getDocs(collection(A.db, 'users'))).docs.filter(x => !x.data().banned);
+      if (live.length && live.every(x => x.id == A.uid() || isCursed(x.data(), today()))) { await Promise.all(live.map(x => updateDoc(doc(A.db, 'users', x.id), { curse: '' }))); A.post('Everyone is cursed now, so the doom lifts for all of them.'); return { kind: 'doom' }; }
+      A.post(`${A.who(A.uid())} spun the wheel and drew the DOOM CURSE. No crown until ${end}.`); return { kind: 'doom' };
+    }
     if (it.type == 'cap') {
+      /* if (isCursed(A.me(), from)) return { kind: 'bad', extra: 'You are cursed. The crown refuses you, and so does everything that comes with it.' }; // cursed players get nothing from the crown */
       const ref = doc(A.db, 'meta', 'wc_' + today());
       const got = !isCursed(A.me(), from) && await runTransaction(A.db, async t => { if ((await t.get(ref)).exists()) return false; t.set(ref, { uid: A.uid(), t: Date.now() }); return true; });
       if (got) { await updateDoc(u, { capFor: from }); A.post('The wheel has picked tomorrow\'s cap master. The game no longer matters.'); return { kind: 'good', extra: 'You will be cap master tomorrow, whatever the game says.' }; }

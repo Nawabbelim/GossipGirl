@@ -4,9 +4,9 @@ import {doc,getDoc,updateDoc,increment} from "https://www.gstatic.com/firebasejs
 
 export const BET = {
   MIN_BET: 5,            // smallest bet
-  MAX_BET: 49,           // biggest bet (must be less than 50)
+  MAX_BET: 30,           // biggest bet 
   WIN_CHANCE: 0.4,       // 0.4 = 40% DOUBLE and 60% TROUBLE
-  COOLDOWN_DAYS: 7,      // one flip per player per week
+  COOLDOWN_DAYS: 1,      // 1 = one flip per day, 7 = one per week
   HOLD_SECONDS: 1.4,     // how long the player must hold SIGN IN BLOOD before the coin flips
   FLIP_SECONDS: 3.4,     // how long the coin stays in the air
   ANNOUNCE: true,        // Gossip Girl posts who won or lost (never the amount)
@@ -63,7 +63,7 @@ body.lock #dtbtn{display:none}
     box.innerHTML = `<div class=evembers></div><div class=dtq><button class="whx evghost" data-x>✕</button><h1 class=evglitch data-t="DOUBLE OR TROUBLE">DOUBLE OR TROUBLE</h1><p class=whtag>The coin does not care about you.</p>
 <div class=dtodds><b class=w style="width:${w}%">${w}% DOUBLE</b><b class=l style="width:${100 - w}%">${100 - w}% TROUBLE</b></div>
 <div class=dtstage><div class=dttoss><div class=dtcoin><div class=f>👑</div><div class=b>💀</div></div></div></div>
-${can ? `<div class=dtctl><div class=dtamt id=dtn>${v}</div><p id=dtsum>Win: +${v} points. Lose: -${v} points.</p><input id=dtr type=range min=${BET.MIN_BET} max=${max} value=${v}><button class="evhuge dthold">HOLD TO SIGN IN BLOOD</button><p><small>Once a week. No refunds. Bets stay under ${BET.MAX_BET + 1} points.</small></p></div>`
+${can ? `<div class=dtctl><div class=dtamt id=dtn>${v}</div><p id=dtsum>Win: +${v} points. Lose: -${v} points.</p><input id=dtr type=range min=${BET.MIN_BET} max=${max} value=${v}><button class="evhuge dthold">HOLD TO SIGN IN BLOOD</button><p><small>One flip every ${BET.COOLDOWN_DAYS == 1 ? 'day' : BET.COOLDOWN_DAYS + ' days'}. No refunds. Biggest bet: ${BET.MAX_BET} points.</small></p></div>`
   : `<p class=whcurse>${!ready(me) ? `The coin is resting. It wakes in ${Math.ceil(BET.COOLDOWN_DAYS - since(me.dtLast))} day(s).` : `You need at least ${BET.MIN_BET + 1} points to bet.`}</p>`}</div>`;
     if (can) bindHold();
   }

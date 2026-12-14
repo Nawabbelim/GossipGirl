@@ -1,6 +1,6 @@
 // ===== DOOMSDAY COLOUR EVENTS =====  Everything you may want to change is in EV below.
 import {doc,getDoc,setDoc,updateDoc,getDocs,collection,query,where,increment,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import {judgeColorPhoto} from './colorEvent.js';
+import {judgeObjectPhoto} from './objectColor.js'; // finds the main object first, then measures the colour inside it
 import {isFree} from './wheel.js'; // players with the wheel's event-free power skip events // the colour judge (needs colorLogic.js next to it)
 
 const C = (name, css, ink = '#000') => ({ name, css, ink });
@@ -24,6 +24,10 @@ export const EV = {
     { min: 0,  points: -10 },
   ],
   JUDGE: {                 // how forgiving the photo check is
+    bgDistance: 70,        // how different from the background something must look to count as the object (bigger = stricter)
+    minObject: 0.02,       // the object must fill at least this share of the photo
+    maxObject: 0.92,       // above this the whole frame is treated as the object
+    perfectFraction: 0.7,  // when this share of the OBJECT is the colour, it counts as a 100% match
     passScore: 40,         // lower = more forgiving
     minBlob: 0.015,        // the biggest solid patch of the colour must fill this share of the photo (0.015 = 1.5%)
     whiteBalance: true,    // forgive warm/cool lighting
@@ -133,7 +137,7 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
     box.querySelector('#evf').onchange = async ev => {
       const f = ev.target.files[0]; if (!f) return; got = 1;
       if (Date.now() - t0 > (EV.TIME_LIMIT_SEC + EV.GRACE_SEC) * 1000) return end(false, 'fail', 'TOO SLOW', 'The camera took too long.', lose);
-      const [pr, J] = await Promise.all([prep(f).catch(() => null), judgeColorPhoto(f, col.name, EV.JUDGE).catch(() => null)]);
+      const [pr, J] = await Promise.all([prep(f).catch(() => null), judgeObjectPhoto(f, col.name, EV.JUDGE).catch(() => null)]);
       if (!J) return end(false, 'fail', 'UNREADABLE', 'Could not read that photo.', lose);
       if (!TEST && EV.BLOCK_REUSED_PHOTOS && pr && await reused(pr.hash)) return end(false, 'fail', 'OLD PHOTO', 'You already used that photo in another event.', lose);
       const p = pointsFor(J.score);
@@ -147,7 +151,7 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
       try {
         const me = A.me(); launchT ??= await L(); const now = Date.now();
         const e = TEST ? { id: 'test_' + A.uid(), start: 0, end: 1e15 } : schedule(A.day()).find(x => x.start >= launchT && now >= x.start && now < x.end);
-      if (!e || !me || me.banned || me.n < A.init || isFree(me, 'ev', A.day()) || A.isCap()) { btn.hidden = true; cur = null; document.body.classList.remove('evlive'); return; }
+        if (!e || !me || me.banned || me.n < A.init || isFree(me, 'ev', A.day()) || A.isCap()) { btn.hidden = true; cur = null; document.body.classList.remove('evlive'); return; }
         if (!cur || cur.id != e.id) { cur = e; joined = TEST ? false : (await getDoc(doc(A.db, 'meta', pid()))).exists(); }
         btn.hidden = joined || !box.hidden; document.body.classList.toggle('evlive', !btn.hidden);
         const lf = document.getElementById('evleft'); if (lf) { const s = Math.max(0, Math.floor((e.end - now) / 1e3)); lf.textContent = TEST ? 'forever' : `${String(s / 60 | 0).padStart(2, 0)}:${String(s % 60).padStart(2, 0)}`; }
@@ -160,8 +164,8 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
         if (e.end > Date.now() || e.start < launchT) continue;
         const rd = doc(A.db, 'meta', 'evr_' + e.id); if ((await getDoc(rd)).exists()) continue;
         if (!await runTransaction(A.db, async t => { if ((await t.get(rd)).exists()) return false; t.set(rd, { done: true }); return true; }).catch(() => false)) continue;
+        const holder = (await getDoc(doc(A.db, 'meta', 'capd_' + d))).data()?.uid ?? (await getDoc(doc(A.db, 'meta', 'cap'))).data()?.uid; // the cap master that day is event-free
         const us = (await getDocs(collection(A.db, 'users'))).docs.filter(x => !x.data().banned && x.data().n >= A.init);
-        const holder = (await getDoc(doc(A.db, 'meta', 'capd_' + d))).data()?.uid ?? (await getDoc(doc(A.db, 'meta', 'cap'))).data()?.uid;
         const ps = new Map((await getDocs(query(collection(A.db, 'meta'), where('eid', '==', e.id)))).docs.map(x => [x.data().uid, x.data()]));
         for (const u of us) { if (isFree(u.data(), 'ev', d) || u.id == holder) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts), ...A.plg(u.id, `Event ${d}: ${pts > 0 ? '+' : ''}${pts}`) }).catch(() => {}); }
         A.post(`A doomsday event just closed. ${ps.size} of ${us.length} showed up.`);

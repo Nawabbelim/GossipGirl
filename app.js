@@ -43,7 +43,7 @@ if(/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent))$('#app').in
 else signInAnonymously(getAuth()).then(async u=>{uid=authUid=u.user.uid;const al=await getDoc(doc(db,'alias',uid));if(al.exists())uid=al.data().old;load()}).catch(e=>gg('Firebase: '+e.message)); // alias/{browserId}.old = original player id, set by the admin to recover a lost character
 
 async function load(){
-  await capAward();const c=await getDoc(doc(db,'meta','cap'));capUid=c.exists()?c.data().uid:null;capSince=c.exists()?(c.data().since||c.data().for):null;
+  await capAward();const c=await getDoc(doc(db,'meta','cap'));capUid=c.exists()?c.data().uid:null;capSince=c.exists()?c.data().for:null; // every new cap award refills the +8 points and the gift pool
   const u=await getDoc(doc(db,'users',uid));if(!u.exists())return pick();
   me=u.data();const p=(await getDoc(doc(db,'priv',uid))).data();pts=p.pts;last=p.last;hk=p.hk||{};plog=p.log||{};
   if(capUid==uid&&me.gs!=capSince){me.gs=capSince;me.gp=GIFT_POOL;await updateDoc(doc(db,'users',uid),{gs:capSince,gp:GIFT_POOL});await updateDoc(doc(db,'priv',uid),{pts:increment(CAP_BONUS),...plg(uid,`Became cap master: +${CAP_BONUS}`)});pts+=CAP_BONUS;gg(`You are the cap master: +${CAP_BONUS} points and ${GIFT_POOL} gift points.`)}
@@ -167,6 +167,7 @@ async function capAward(){
   const y=yday(),cd=doc(db,'meta','cap'),c=await getDoc(cd);if(c.exists()&&c.data().for>=y)return;
   const sc=(await getDocs(query(collection(db,'scores'),where('day','==',y)))).docs.map(x=>x.data()).sort((a,b)=>b.s-a.s);
   const us=Object.fromEntries((await getDocs(collection(db,'users'))).docs.map(d=>[d.id,d.data()])),bad=u=>!us[u]||us[u].banned||isCursed(us[u],day()); // banned or doom-cursed players can never take the cap
+  const live=Object.entries(us).filter(([,u])=>!u.banned);if(live.length&&live.every(([,u])=>isCursed(u,day()))){await Promise.all(live.map(([id,u])=>{u.curse='';return updateDoc(doc(db,'users',id),{curse:''}).catch(()=>{})}));post('Everyone is cursed, so the doom lifts for all.')} // nobody left to wear the cap, so all curses end
   const cs=await getCh(y),first=sc.find(s=>!bad(s.uid))?.uid;let gw=first?fcmOf(first,cs):null;if(gw&&bad(gw))gw=first;
   const wc=await getDoc(doc(db,'meta','wc_'+y)),wcOk=wc.exists()&&!bad(wc.data().uid),w=wcOk?wc.data().uid:gw; // a wheel winner beats the game winner
   if(!w)return;const fresh=!c.exists()||c.data().uid!=w;
