@@ -1,6 +1,6 @@
 // ===== DOUBLE OR TROUBLE: THE CURSED COIN =====  Everything you may want to change is in BET below.
 // (The look re-uses a few styles from events.js and wheel.js, so keep all three files together.)
-import {doc,getDoc,updateDoc,increment} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {doc,getDoc,updateDoc,increment} from "./scope.js";
 
 export const BET = {
   MIN_BET: 5,            // smallest bet
@@ -41,7 +41,7 @@ body.lock #dtbtn{display:none}
 .dtamt{font:800 4rem/1 'Playfair Display',serif;color:#ffd28a;text-shadow:0 0 24px #ffb347}
 #dtr{padding:0;accent-color:#ffd28a}
 .dtq.go .dtctl{display:none}
-.dthold{position:relative;overflow:hidden;width:100%;min-height:68px;font-size:1.2rem;letter-spacing:.1em;user-select:none;touch-action:none}
+.dthold{position:relative;overflow:hidden;width:100%;min-height:68px;font-size:1.2rem;letter-spacing:.1em;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none}
 .dthold::after{content:'';position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,210,138,.55);transition:width .2s}
 .dthold.on::after{width:100%;transition:width var(--hs) linear}
 .dtres{position:absolute;inset:0;z-index:5;display:flex;background:rgba(0,0,0,.95);animation:whin .4s}
@@ -71,8 +71,8 @@ ${can ? `<div class=dtctl><div class=dtamt id=dtn>${v}</div><p id=dtsum>Win: +${
     const h = box.querySelector('.dthold'), r = box.querySelector('#dtr'); let ht;
     r.oninput = () => { box.querySelector('#dtn').textContent = r.value; box.querySelector('#dtsum').textContent = `Win: +${r.value} points. Lose: -${r.value} points.`; tone(400 + r.value * 8, .04); };
     const stop = () => { clearTimeout(ht); h.classList.remove('on'); if (!flipping) navigator.vibrate?.(0); };
-    h.onpointerdown = e => { e.preventDefault(); h.classList.add('on'); h.style.setProperty('--hs', BET.HOLD_SECONDS + 's'); tone(110, BET.HOLD_SECONDS, 'sawtooth', .08, 300); buzz(BET.HOLD_SECONDS * 1000); ht = setTimeout(() => { h.classList.remove('on'); flip(+r.value); }, BET.HOLD_SECONDS * 1000); };
-    h.onpointerup = h.onpointerleave = h.onpointercancel = stop;
+    h.onpointerdown = e => { e.preventDefault(); try { h.setPointerCapture(e.pointerId); } catch {} h.classList.add('on'); h.style.setProperty('--hs', BET.HOLD_SECONDS + 's'); tone(110, BET.HOLD_SECONDS, 'sawtooth', .08, 300); buzz(BET.HOLD_SECONDS * 1000); ht = setTimeout(() => { h.classList.remove('on'); flip(+r.value); }, BET.HOLD_SECONDS * 1000); };
+    h.onpointerup = h.onpointercancel = stop; h.oncontextmenu = e => e.preventDefault(); h.ondragstart = e => e.preventDefault();
   }
   async function flip(bet) {
     if (flipping) return; flipping = 1; const me = await fresh();

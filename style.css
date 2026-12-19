@@ -123,3 +123,14 @@ blockquote{margin:12px 0;font:italic 1.3rem/1.3 'Playfair Display',serif;color:v
 @media(min-width:900px){main{max-width:900px}}
 @media(max-width:600px){main{padding:4px 6px}.card{margin:10px 0;padding:12px}.card::after{display:none}header{padding:8px 6px 4px}h1{font-size:2.3rem}header small{display:none}h2{font-size:1.3rem}}
 @media(prefers-reduced-motion:reduce){h1,.card::after,.ticker span,.capsvg,#jail,.coffin{animation:none!important}}
+/* ---- tribute: only one player is alive, the whole game bows to them ---- */
+body.tribute{--red:#d4a017;--hot:#ffe08a;--blood:#6b4a00;--line:#5a4300;--panel:#17120a;--panel2:#1f1809;--ink:#fff6dc;--muted:#c9b27a;--glow:0 0 22px rgba(255,208,102,.55)}
+body.tribute::before{content:"";position:fixed;inset:0;z-index:0;pointer-events:none;background:conic-gradient(from 0deg at 50% -10%,transparent 0 30deg,rgba(255,224,138,.16) 40deg,transparent 52deg 100deg,rgba(255,224,138,.12) 112deg,transparent 125deg 360deg);animation:tribsweep 8s ease-in-out infinite alternate}
+@keyframes tribsweep{to{transform:rotate(14deg)}}
+body.tribute h1{color:#ffe08a;text-shadow:0 0 28px rgba(255,208,102,.7),0 4px 0 #3a2a00}
+body.tribute button{background:linear-gradient(#f0c24b,#8a6a10);color:#1a1200}
+body.tribute .tabs button:not(.on){background:#17120a;color:#ffe08a}
+body.tribute .card{border-top-color:#ffe08a}
+.tribute-card{text-align:center;box-shadow:0 0 40px rgba(255,208,102,.35)}
+.tribute-card .av{width:96px;height:96px;margin:0 auto}
+.trib-crown{font-size:3.4rem;animation:evpulse 1.2s ease-in-out infinite alternate;filter:drop-shadow(0 0 16px #ffd28a)}

@@ -1,11 +1,13 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,signInAnonymously} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,collection,getDocs,query,where,increment,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,getDoc,setDoc,updateDoc,addDoc,collection,getDocs,query,where,increment,runTransaction} from "./scope.js";
 import {cfg} from "./firebase-config.js";
 import mini from "./minigame.js";
 import {createEvents} from "./events.js";
 import {createWheel,WHEEL,isFree,isCursed} from "./wheel.js";
 import {createBet} from "./bet.js";
+import {createRevival} from "./revival.js";
+import {setGroup} from "./scope.js";
 
 const CH=[["Blair Waldorf","blair"],["Serena van der Woodsen","serena"],["Chuck Bass","chuck"],["Nate Archibald","nate"],["Dan Humphrey","dan"],["Jenny Humphrey","jenny"],["Georgina Sparks","georgina"],["Vanessa Abrams","vanessa"],["Lily van der Woodsen","lily"],["Eric van der Woodsen","eric"],["Rufus Humphrey","rufus"],["Dorota Kishlovsky","dorota"]];
 const H5=1.8e7,INIT=3,RAIN_SPEED=1.6,GIFT_POOL=12,CAP_BONUS=8,NOVOTE=3,GRACE=12e4,MISS=5,REJECT=15,FORCE=/rain/.test(location.search),$=s=>document.querySelector(s);
@@ -26,27 +28,41 @@ const snark=()=>gg(SN[Math.random()*SN.length|0]);
 const modal=h=>{const m=$('#modal');m.hidden=!h;document.body.classList.toggle('lock',!!h||rainOn==1);m.innerHTML=h?`<div class=card>${h}<p><button data-x>Close</button></p></div>`:''};
 
 {const cv=$('#drops'),x=cv.getContext('2d');let D=[];const rs=()=>{cv.width=innerWidth;cv.height=innerHeight};rs();onresize=rs;
-(function f(){if(document.body.classList.contains('lock')){requestAnimationFrame(f);return}x.fillStyle='rgba(5,2,3,.16)';x.fillRect(0,0,cv.width,cv.height);if(Math.random()<.12)D.push({x:Math.random()*cv.width,y:0,v:2+Math.random()*4,r:1+Math.random()*2.5});D=D.filter(d=>(d.y+=d.v)<cv.height);D.forEach(d=>{x.fillStyle='#a1000f';x.beginPath();x.ellipse(d.x,d.y,d.r,d.r*3,0,0,7);x.fill()});requestAnimationFrame(f)})()}
+(function f(){if(document.body.classList.contains('lock')){requestAnimationFrame(f);return}x.fillStyle='rgba(5,2,3,.16)';x.fillRect(0,0,cv.width,cv.height);if(Math.random()<.12)D.push({x:Math.random()*cv.width,y:0,v:2+Math.random()*4,r:1+Math.random()*2.5});D=D.filter(d=>(d.y+=d.v)<cv.height);D.forEach(d=>{x.fillStyle=document.body.classList.contains('tribute')?'#e0b040':'#a1000f';x.beginPath();x.ellipse(d.x,d.y,d.r,d.r*3,0,0,7);x.fill()});requestAnimationFrame(f)})()}
 
 const db=getFirestore(initializeApp(cfg));
-let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid,capSince,rainWait=0,plog={},joining=0;
+let uid,me,pts,last,capUid,roster=[],feed=[],tab='home',rainOn=0,busy=0,stopRain,rainTimer,hackList=[],jarList=[],rs,rq=[],rI=-1,rainDone=0,rD,T0=Date.now(),hk={},need=false,pend=0,gameStart,tc=0,leadUid,alarmed=0,authUid,capSince,rainWait=0,plog={},joining=0,gname='',gcode='';
 const post=t=>addDoc(collection(db,'meta'),{f:1,text:t,t:Date.now()}).catch(()=>{});
-const plg=(u,t)=>({['log.'+Date.now()+'_'+Math.random().toString(36).slice(2,5)]:t}); // private points-history note, saved together with the points change
-const EVT=createEvents({plg,db,uid:()=>uid,me:()=>me,init:INIT,isCap:()=>capUid==uid,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
-const WHL=createWheel({plg,db,uid:()=>uid,me:()=>me,init:INIT,day,post,gg,esc,name,roster:()=>roster,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
+const plg=(u,t)=>({['log.'+Date.now()+'_'+Math.random().toString(36).slice(2,5)]:[+(t.match(/[+-]\d+(?!.*[+-]\d)/)?.[0]??0),t]}); // private points-history note, saved together with the points change
+const EVT=createEvents({plg,checkBan,refresh:()=>sync(),db,uid:()=>uid,me:()=>me,init:INIT,isCap:()=>capUid==uid,day,yday,gg,post,esc,who:id=>name(roster.find(u=>u.id==id)?.ch)});
+const WHL=createWheel({plg,checkBan,db,uid:()=>uid,me:()=>me,init:INIT,day,post,gg,esc,name,roster:()=>roster,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
+const RVL=createRevival({db,uid:()=>uid,me:()=>me,roster:()=>roster,name,who:id=>name(roster.find(u=>u.id==id)?.ch),esc,post,gg,plg});
 const BETG=createBet({plg,db,uid:()=>uid,me:()=>me,pts:()=>pts,init:INIT,day,post,gg,who:id=>name(roster.find(u=>u.id==id)?.ch),refresh:()=>sync()});
 const getFeed=async()=>(await getDocs(query(collection(db,'meta'),where('f','==',1)))).docs.map(d=>d.data()).sort((a,b)=>b.t-a.t).filter((f,i,a)=>!a.slice(0,i).some(g=>g.text==f.text&&Math.abs(g.t-f.t)<9e4)).slice(0,20);
 const seed=()=>(([...day()].reduce((a,c)=>a*31+c.charCodeAt()|0,7)>>>0)%2147483646)+1;
 const ctx={get seed(){return seed()},daily:async(k,fn)=>{const r=doc(db,'meta','d_'+day()+k),s=await getDoc(r);if(s.exists())return JSON.parse(s.data().v);const v=await fn();await setDoc(r,{v:JSON.stringify(v)});return v}};
 
 if(/Instagram|FBAN|FBAV|Snapchat|Line\//i.test(navigator.userAgent))$('#app').innerHTML='<section class=card><h2>Open in Chrome</h2><p>This in-app browser forgets who you are, and you would lose your character. Tap the ⋯ menu and choose "Open in browser" or "Open in Chrome", then add the page to your home screen.</p></section>';
-else signInAnonymously(getAuth()).then(async u=>{uid=authUid=u.user.uid;const al=await getDoc(doc(db,'alias',uid));if(al.exists())uid=al.data().old;load()}).catch(e=>gg('Firebase: '+e.message)); // alias/{browserId}.old = original player id, set by the admin to recover a lost character
+else signInAnonymously(getAuth()).then(async u=>{uid=authUid=u.user.uid;gate()}).catch(e=>gg('Firebase: '+e.message)); // alias/{browserId}.old = original player id, set by the admin to recover a lost character
 
+const LS=k=>{try{return localStorage.getItem(k)}catch{return null}};
+const GROUPS=false; // groups are built but switched OFF for now. Set to true later to turn on create/join (needs the group rules block).
+function gate(){if(!GROUPS){setGroup('MAIN');startPlay();return}const g=LS('gg_group');g?enter(g):groupScreen()}
+async function startPlay(){const al=await getDoc(doc(db,'alias',authUid));uid=al.exists()?al.data().old:authUid;load()}
+async function enter(code){
+  try{let s=await getDoc(doc(db,'groups',code));if(!s.exists()&&code==='MAIN'){await setDoc(doc(db,'groups','MAIN'),{name:'The original group',t:Date.now()});s=await getDoc(doc(db,'groups','MAIN'))}
+    if(!s.exists()){try{localStorage.removeItem('gg_group')}catch{}return groupScreen('That group code does not exist.')}gname=s.data().name}catch{return groupScreen('Could not reach the group. Check your internet.')}
+  setGroup(code);gcode=code;try{localStorage.setItem('gg_group',code)}catch{}
+  return startPlay();
+}
+function groupScreen(msg=''){$('#app').innerHTML=`<section class=card><h2>Your group</h2><p>${msg||'Every group plays its own separate game, at the same time.'}</p><p><small>Already playing before groups existed? Join with the code MAIN.</small></p></section><section class=card><h3>Create a group</h3><input id=gn placeholder="Group name" maxlength=30><button id=gc>Create group</button></section><section class=card><h3>Join a group</h3><input id=gj placeholder="Group code" maxlength=8><button id=gjb>Join group</button></section>`}
+const tributeHTML=u=>`<section class="card tribute-card"><div class=trib-crown>👑</div>${av(u.ch)}<h2>${name(u.ch)}</h2><p><b>THE LAST ONE STANDING</b></p><p class=hist>Everyone else has fallen. The whole game bows to the survivor until a fallen player wishes their way back.</p></section>`;
+async function checkBan(id){const p=(await getDoc(doc(db,'priv',id))).data();if(!p||p.pts>0)return;const u=await getDoc(doc(db,'users',id));if(!u.exists()||u.data().banned)return;await updateDoc(doc(db,'users',id),{banned:true});post(`${name(u.data().ch)} has been banished. Into the coffin they go.`)}
 async function load(){
   await capAward();const c=await getDoc(doc(db,'meta','cap'));capUid=c.exists()?c.data().uid:null;capSince=c.exists()?c.data().for:null; // every new cap award refills the +8 points and the gift pool
   const u=await getDoc(doc(db,'users',uid));if(!u.exists())return pick();
   me=u.data();const p=(await getDoc(doc(db,'priv',uid))).data();pts=p.pts;last=p.last;hk=p.hk||{};plog=p.log||{};
-  if(capUid==uid&&me.gs!=capSince){me.gs=capSince;me.gp=GIFT_POOL;await updateDoc(doc(db,'users',uid),{gs:capSince,gp:GIFT_POOL});await updateDoc(doc(db,'priv',uid),{pts:increment(CAP_BONUS),...plg(uid,`Became cap master: +${CAP_BONUS}`)});pts+=CAP_BONUS;gg(`You are the cap master: +${CAP_BONUS} points and ${GIFT_POOL} gift points.`)}
+  if(capUid==uid&&me.gs!=capSince){me.gs=capSince;me.gp=GIFT_POOL;await updateDoc(doc(db,'users',uid),{gs:capSince,gp:GIFT_POOL});if(me.capFor!=day()){await updateDoc(doc(db,'priv',uid),{pts:increment(CAP_BONUS),...plg(uid,`Became cap master: +${CAP_BONUS}`)});pts+=CAP_BONUS} // wheel winners were already paidgg(`You are the cap master: +${CAP_BONUS} points and ${GIFT_POOL} gift points.`)}
   await penalty().catch(()=>{});await resolve(yday()).catch(()=>{});await resolve(day()).catch(()=>{});
   roster=(await getDocs(collection(db,'users'))).docs.map(d=>({id:d.id,...d.data()}));feed=await getFeed();
   render();EVT.settle().catch(()=>{});if(!window.tk)window.tk=setInterval(tick,1000);
@@ -72,12 +88,13 @@ async function penalty(){
 
 async function render(){
   $('#jail').hidden=!me.banned;
-  if(me.banned){$('#jail').innerHTML=`<div class=bars></div><div class=cell><div class=coffin>⚰️</div><h1>Banished</h1><p>${name(me.ch)}, your loyalty hit zero. You're out of the group.</p></div>`;$('#app').innerHTML='';return}
+  const alive=roster.filter(u=>!u.banned),tribute=roster.length>1&&alive.length==1;document.body.classList.toggle('tribute',tribute);$('header small').textContent=tribute?'A tribute to the last survivor':'You know you love me. xoxo'; // one player left standing: the whole game bows to them
+  if(me.banned){$('#jail').innerHTML=`<div class=bars></div><div class=cell><div class=coffin>⚰️</div><h1>Banished</h1><p>${name(me.ch)}, your loyalty hit zero. You're out of the group.</p><div id=rvj></div></div>`;$('#app').innerHTML='';RVL.refresh().catch(()=>{});return}
   const onb=me.n<INIT,own=capUid==uid,left=2-(me.rv?.d==day()?me.rv.n:0);if(onb)tab='home';
   const head=`<div class=ticker><span>📰 ${feed[0]?esc(feed[0].text):'Spotted: nothing yet. Give me something.'}</span></div>`;
   const power=own?`<div class=power>${CAP(90)}<div><h3>Georgina's Cap</h3><p>You hold the power. ${left} hack${left==1?'':'s'} left today.</p><p>Gift pool: <b>${me.gp||0}</b> points</p><button id=hk>Hack a secret</button> <button id=gf>Gift points</button></div></div>`:'';
   let h='';
-  if(tab=='home')h=`<section class=card><div class=row>${av(me.ch)}<div><h2>${name(me.ch)}</h2><p>Loyalty <b class=pts>${pts}</b> <small>only you can see this</small></p></div></div>${power}<details><summary>📒 Points history</summary>${histHTML()}</details><details><summary>🔑 Recovery PIN</summary><input id=sp placeholder="4 or more characters"><button id=spb>Save PIN</button></details></section>
+  if(tab=='home')h=`<section class=card><div class=row>${av(me.ch)}<div><h2>${name(me.ch)}</h2><p>Loyalty <b class=pts>${pts}</b> <small>only you can see this</small></p></div></div>${power}${GROUPS?`<p class=hist>Group: ${esc(gname)} · code <b>${esc(gcode)}</b> <button id=gsw>Switch group</button></p>`:''}<details><summary>📒 Points history</summary>${histHTML()}</details><details><summary>🔑 Recovery PIN</summary><input id=sp placeholder="4 or more characters"><button id=spb>Save PIN</button></details></section>
   <section class=card><h3>${onb?`Initiation: secret ${me.n+1} of ${INIT}`:'Spill, sweetie'}</h3>
   <textarea id=tx maxlength=240 placeholder="A secret. A scandal. Someone else's mess."></textarea>
   <select id=ab><option value="">About: myself, or no one in particular</option>${CH.map(([n,id])=>`<option value=${id}>About ${n}</option>`).join('')}</select>
@@ -91,11 +108,11 @@ async function render(){
   }
   if(tab=='jar'){const js=(await getDocs(query(collection(db,'secrets'),where('rev','==',true)))).docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>b.t-a.t);for(const id of Object.keys(hk))if(!js.some(x=>x.id==id)){const g=await getDoc(doc(db,'secrets',id));if(g.exists())js.push({id,...g.data()})}js.sort((a,b)=>b.t-a.t);for(let i=js.length-1;i>=0;i--)if(js.findIndex(y=>y.by==js[i].by&&y.text.trim().toLowerCase()==js[i].text.trim().toLowerCase())<i)js.splice(i,1);jarList=js;h=`<section class=card><h3>🫙 The jar</h3><p>Every secret I have revealed. Tap a chit to read it.</p><div class=jar>${js.map(s=>`<button class=slip data-j=${s.id}>${esc(s.text.slice(0,48))}…<small>${s.verdict||'not revealed yet'}${hk[s.id]?' · 🧢 '+name(hk[s.id]):''}</small></button>`).join('')||'<p>The jar is empty.</p>'}</div></section>`}
   if(tab=='crew')h=`<div class=crew>${roster.map(u=>`<section class=card>${av(u.ch,u.banned)}<b>${name(u.ch)}</b><p>${u.id==capUid?CAP(32)+' Holds the cap':u.banned?'⚰️ In the coffin':'Still in the game'}</p></section>`).join('')}</div>`;
-  $('#app').innerHTML=head+h+(onb?'':`<nav class=tabs>${[['home','Whisper'],['blog','Blog'],['jar','Jar'],['game','Game'],['crew','Crew']].map(([k,l])=>`<button data-t=${k} class="${tab==k?'on':''}">${l}</button>`).join('')}</nav>`);
+  $('#app').innerHTML=head+(tribute?tributeHTML(alive[0]):'')+h+(onb?'':`<nav class=tabs>${[['home','Whisper'],['blog','Blog'],['jar','Jar'],['game','Game'],['crew','Crew']].map(([k,l])=>`<button data-t=${k} class="${tab==k?'on':''}">${l}</button>`).join('')}</nav>`);
 }
 
 function tick(){
-  if(!me||me.banned)return;if(++tc%20==0){sync();EVT.settle().catch(()=>{});if(!rainOn&&mins()>=1320)resolve(day())}EVT.tick().catch(()=>{});WHL.tick();BETG.tick();if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
+  if(me&&me.banned){RVL.tick();if(++tc%20==0)sync();return}if(!me)return;RVL.tick();if(++tc%20==0){sync();if(!rainOn&&mins()>=1320)resolve(day())}EVT.tick().catch(()=>{});WHL.tick();BETG.tick();if(mins()==1315&&!alarmed){alarmed=1;ring()}if(mins()<1315)alarmed=0;const cd=$('#cd');
   if(cd){const s=Math.max(0,Math.ceil((due(last)-Date.now())/1e3));cd.textContent=(new Date().getHours()<8||new Date().getHours()>=23?'⏸ night, back at 8 AM · ':'')+[s/3600|0,(s/60|0)%60,s%60].map(v=>String(v).padStart(2,0)).join(':');cd.classList.toggle('late',s<900)}
   if(me.n>=INIT&&!busy&&Date.now()>=due(last)){busy=1;penalty().then(()=>{busy=0;render()})}
   if(mins()<1320)rainDone=0;if(!rainOn&&!rainDone&&Date.now()>rainWait&&(FORCE||mins()>=1320))startRain();if(rainOn)step();
@@ -138,6 +155,9 @@ function step(){ // voting is compulsory: the next secret only comes after you v
   if(rI<Math.min(i,rq.length-1)){const k=rI+1;pend=1;if(rI>=0){rI=k;blood();setTimeout(()=>show(k).finally(()=>pend=0),1000)}else{rI=0;show(0).finally(()=>pend=0)}}
 }
 async function sync(){
+  const b4=roster.filter(u=>!u.banned).length;roster=(await getDocs(collection(db,'users'))).docs.map(d=>({id:d.id,...d.data()}));const mine=roster.find(u=>u.id==uid);
+  if(mine&&!!mine.banned!==!!me.banned)return load(); // died or came back to life
+  if(roster.filter(u=>!u.banned).length!=b4&&!rainOn)render();
   const p=(await getDoc(doc(db,'priv',uid))).data();if(!p)return;const d=p.pts-pts;pts=p.pts;hk=p.hk||{};plog=p.log||{};
   if(pts<=0&&!me.banned){me.banned=true;await updateDoc(doc(db,'users',uid),{banned:true});post(`${name(me.ch)} has been banished. Into the coffin they go.`);return render()}
   if(d){gg(`Your loyalty changed by ${d>0?'+':''}${d}.`);if(!rainOn&&$('#modal').hidden)render()}
@@ -161,7 +181,7 @@ async function resolve(d){ // a secret is rejected only if EVERY eligible voter 
     if(rej){bad++;await updateDoc(doc(db,'priv',s.by),{pts:increment(-REJECT),...plg(s.by,`Your secret was rejected as fake: -${REJECT}`)}).catch(()=>{})}
     await updateDoc(ref,{rev:true,verdict:rej?'rejected':'genuine'});
   }
-  const m=`Tonight's rain revealed ${ids.length} secret${ids.length>1?'s':''}. ${bad?bad+' declared fake, and the liars paid.':'Every one was real.'} Find them in the jar.`;gg(m);post(m);
+  await Promise.all(us.map(x=>checkBan(x.id)));const m=`Tonight's rain revealed ${ids.length} secret${ids.length>1?'s':''}. ${bad?bad+' declared fake, and the liars paid.':'Every one was real.'} Find them in the jar.`;gg(m);post(m);
 }
 async function capAward(){
   const y=yday(),cd=doc(db,'meta','cap'),c=await getDoc(cd);if(c.exists()&&c.data().for>=y)return;
@@ -217,7 +237,7 @@ async function chWin(w,id){
   if(C.v[o]){if(C.v[o]==w){await updateDoc(r,{st:'done',win:w});post(`${name(roster.find(u=>u.id==w).ch)} won the challenge and is now tomorrow's cap master.`)}else{await updateDoc(r,{v:{}});gg('You two disagree. Both pick again.')}}
   render();
 }
-function histHTML(){return Object.entries(plog).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,30).map(([k,v])=>`<p class=hist>${new Date(+k.split('_')[0]).toLocaleString()} · ${esc(v)}</p>`).join('')||'<p class=hist>Nothing recorded yet.</p>'}
+function histHTML(){let bal=pts;const rows=Object.entries(plog).sort((a,b)=>a[0]<b[0]?1:-1).slice(0,30).map(([k,v])=>{const arr=Array.isArray(v),d=arr?v[0]:null,t=arr?v[1]:v,line=`<p class=hist>${new Date(+k.split('_')[0]).toLocaleString()} · ${esc(t)}${bal!==null?` <b>(${bal})</b>`:''}</p>`;bal=d!==null&&bal!==null?bal-d:null;return line});return `<p class=hist>Now: <b>${pts}</b></p>`+(rows.join('')||'<p class=hist>Nothing recorded yet.</p>')}
 function giftUI(){
   if(!(me.gp>0))return gg('Your gift pool is empty.');
   modal(`<h3>${CAP(28)} Gift points</h3><p>Pool left: <b>${me.gp}</b></p><select id=gt>${roster.filter(u=>u.id!=uid&&!u.banned).map(u=>`<option value=${u.id}>${name(u.ch)}</option>`).join('')}</select><input id=ga type=number inputmode=numeric min=1 max=${me.gp} placeholder="How many points?"><button data-g>Gift</button>`);
@@ -236,7 +256,10 @@ async function play(){
 $('#app').onclick=async e=>{
   const pc=e.target.closest('.pc');if(e.target.closest('#lg'))return login();
   if(pc&&!pc.disabled){if(joining)return;const pin=$('#np').value.trim();if(pin.length<4)return gg('Choose a PIN of 4 or more characters first.');joining=1;await setDoc(doc(db,'pins',uid),{pin}).catch(()=>{});await setDoc(doc(db,'users',uid),{ch:pc.dataset.id,n:0,banned:false});await setDoc(doc(db,'priv',uid),{pts:100,last:Date.now()});sfx.drip();post(`${name(pc.dataset.id)} just walked in. Fresh meat.`);return load()}
-  const b=e.target.closest('button');if(!b)return;if(b.dataset.t){tab=b.dataset.t;scrollTo(0,0);return render()}
+  const b=e.target.closest('button');if(!b)return;if(b.id=='gc'){const n=$('#gn').value.trim();if(n.length<2)return gg('Name your group first.');const code=Math.random().toString(36).slice(2,8).toUpperCase();await setDoc(doc(db,'groups',code),{name:n,t:Date.now()});gg(`Group created. Share this code: ${code}`);return enter(code)}
+  if(b.id=='gjb'){const c=$('#gj').value.trim().toUpperCase();if(c)enter(c);return}
+  if(b.id=='gsw'){try{localStorage.removeItem('gg_group')}catch{}location.reload();return}
+  if(b.dataset.t){tab=b.dataset.t;scrollTo(0,0);return render()}
   if(b.id=='send')send();if(b.id=='spb'){const p=$('#sp').value.trim();if(p.length<4)return gg('Use 4 or more characters.');setDoc(doc(db,'pins',uid),{pin:p}).then(()=>gg('PIN saved. Remember it.')).catch(()=>gg('A PIN is already set for you.'))}if(b.id=='pl')play();if(b.id=='hk')hack();if(b.id=='gf')giftUI();if(b.id=='cc')challenge();if(b.dataset.ca)chAct(b.dataset.ca,b.dataset.cid);if(b.dataset.w)chWin(b.dataset.w,b.dataset.cid);
   if(b.dataset.j){const j=jarList.find(x=>x.id==b.dataset.j);modal(`<h3>${j.about?'About '+name(j.about):'A whisper'}</h3><blockquote>${esc(j.text)}</blockquote><p>Verdict: ${j.verdict||'not revealed yet'}</p>${hk[j.id]?'<p>🧢 Written by <b>'+name(hk[j.id])+'</b> (only you can see this)</p>':''}`)}
 };

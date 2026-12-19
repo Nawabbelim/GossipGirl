@@ -1,5 +1,5 @@
 // ===== DOOMSDAY COLOUR EVENTS =====  Everything you may want to change is in EV below.
-import {doc,getDoc,setDoc,updateDoc,getDocs,collection,query,where,increment,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {doc,getDoc,setDoc,updateDoc,getDocs,collection,query,where,increment,runTransaction} from "./scope.js";
 import {judgeObjectPhoto} from './objectColor.js'; // finds the main object first, then measures the colour inside it
 import {isFree} from './wheel.js'; // players with the wheel's event-free power skip events // the colour judge (needs colorLogic.js next to it)
 
@@ -74,7 +74,7 @@ const bleed = () => { const b = document.createElement('div'); b.id = 'blood'; d
 
 export function createEvents(A) {
   const TEST = /event/.test(location.search); // add ?event to the address to try an event any time (no points change)
-  let cur = null, joined = false, launchT, busy = 0, timer; const seen = new Set();
+  let cur = null, joined = false, launchT, busy = 0, timer, settling = 0; const seen = new Set(), done = new Set();
   const st = document.createElement('style');
   st.textContent = `
 body.evlive{padding-top:56px}body.evlive #toast{top:64px}
@@ -150,6 +150,7 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
       if (busy) return; busy = 1;
       try {
         const me = A.me(); launchT ??= await L(); const now = Date.now();
+        if (!settling && [A.yday(), A.day()].some(d => schedule(d).some(e => e.end <= now && e.start >= launchT && !done.has(e.id)))) { settling = 1; this.settle().catch(() => {}).finally(() => settling = 0); } // points are settled the second an event ends
         const e = TEST ? { id: 'test_' + A.uid(), start: 0, end: 1e15 } : schedule(A.day()).find(x => x.start >= launchT && now >= x.start && now < x.end);
         if (!e || !me || me.banned || me.n < A.init || isFree(me, 'ev', A.day()) || A.isCap()) { btn.hidden = true; cur = null; document.body.classList.remove('evlive'); return; }
         if (!cur || cur.id != e.id) { cur = e; joined = TEST ? false : (await getDoc(doc(A.db, 'meta', pid()))).exists(); }
@@ -162,13 +163,13 @@ body.evlive{padding-top:56px}body.evlive #toast{top:64px}
       launchT ??= await L();
       for (const d of [A.yday(), A.day()]) for (const e of schedule(d)) {
         if (e.end > Date.now() || e.start < launchT) continue;
-        const rd = doc(A.db, 'meta', 'evr_' + e.id); if ((await getDoc(rd)).exists()) continue;
-        if (!await runTransaction(A.db, async t => { if ((await t.get(rd)).exists()) return false; t.set(rd, { done: true }); return true; }).catch(() => false)) continue;
+        if (done.has(e.id)) continue; const rd = doc(A.db, 'meta', 'evr_' + e.id); if ((await getDoc(rd)).exists()) { done.add(e.id); continue; }
+        if (!await runTransaction(A.db, async t => { if ((await t.get(rd)).exists()) return false; t.set(rd, { done: true }); return true; }).catch(() => false)) { done.add(e.id); continue; }
         const holder = (await getDoc(doc(A.db, 'meta', 'capd_' + d))).data()?.uid ?? (await getDoc(doc(A.db, 'meta', 'cap'))).data()?.uid; // the cap master that day is event-free
         const us = (await getDocs(collection(A.db, 'users'))).docs.filter(x => !x.data().banned && x.data().n >= A.init);
         const ps = new Map((await getDocs(query(collection(A.db, 'meta'), where('eid', '==', e.id)))).docs.map(x => [x.data().uid, x.data()]));
-        for (const u of us) { if (isFree(u.data(), 'ev', d) || u.id == holder) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts), ...A.plg(u.id, `Event ${d}: ${pts > 0 ? '+' : ''}${pts}`) }).catch(() => {}); }
-        A.post(`A doomsday event just closed. ${ps.size} of ${us.length} showed up.`);
+        for (const u of us) { if (isFree(u.data(), 'ev', d) || u.id == holder) continue; const p = ps.get(u.id), pts = !p ? -EV.MISS_POINTS : typeof p.score == 'number' ? pointsFor(p.score) : -EV.LOSE_POINTS; await updateDoc(doc(A.db, 'priv', u.id), { pts: increment(pts), ...A.plg(u.id, `Event ${d}: ${pts > 0 ? '+' : ''}${pts}`) }).catch(() => {}); A.checkBan?.(u.id); }
+        A.post(`A doomsday event just closed. ${ps.size} of ${us.length} showed up.`); done.add(e.id); A.refresh?.();
       }
     },
     async gallery() { // saved photos for the Blog tab (only when SHOW_MEMORIES is true)
