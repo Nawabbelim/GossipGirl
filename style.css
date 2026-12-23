@@ -134,3 +134,4 @@ body.tribute .card{border-top-color:#ffe08a}
 .tribute-card{text-align:center;box-shadow:0 0 40px rgba(255,208,102,.35)}
 .tribute-card .av{width:96px;height:96px;margin:0 auto}
 .trib-crown{font-size:3.4rem;animation:evpulse 1.2s ease-in-out infinite alternate;filter:drop-shadow(0 0 16px #ffd28a)}
+.busy{opacity:.55}

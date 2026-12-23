@@ -1,8 +1,8 @@
 // ===== REVIVAL: THE WISH COURT =====  A dead player asks to return. Every living player gives a wish.
 // The dead player accepts or rejects each wish (a rejection comes with a message), does it, and the wisher confirms.
 // When every living player has confirmed, the dead player is back.
-import {doc,getDocs,setDoc,updateDoc,collection,query,where,runTransaction} from "./scope.js";
-export const REVIVE = { POINTS: 20 }; // points a revived player comes back with
+import {doc,getDocs,setDoc,updateDoc,collection,query,where,runTransaction,onSnapshot} from "./scope.js";
+export const REVIVE = { POINTS: 100 }; // points a revived player comes back with (the same as the start of the journey)
 const rq = d => 'rvq_' + d, rp = (d, b) => `rvp_${d}_${b}`;
 
 export function createRevival(A) {
@@ -54,10 +54,10 @@ export function createRevival(A) {
     await updateDoc(doc(A.db, 'users', d), { banned: false }); await updateDoc(doc(A.db, 'priv', d), { pts: REVIVE.POINTS, last: Date.now(), ...A.plg(d, `Came back from the dead: +${REVIVE.POINTS}`) });
     A.post(`${A.who(d)} completed every wish and is back from the dead.`);
   }
-  async function refresh() {
-    docs = (await getDocs(query(collection(A.db, 'meta'), where('rv', '==', 1)))).docs.map(x => ({ id: x.id, ...x.data() })); paint();
-    for (const q of docs.filter(x => x.kind == 'q' && x.open)) { const alive = A.roster().filter(u => !u.banned && u.id != q.dead); if (alive.length && alive.every(u => pair(q.dead, u.id)?.st == 'done')) await revive(q.dead); }
-  }
+  let un = null; // live: everything updates the moment anyone presses a button
+  const check = async () => { for (const q of docs.filter(x => x.kind == 'q' && x.open)) { const alive = A.roster().filter(u => !u.banned && u.id != q.dead); if (alive.length && alive.every(u => pair(q.dead, u.id)?.st == 'done')) await revive(q.dead); } };
+  function listen() { if (un) return; un = onSnapshot(query(collection(A.db, 'meta'), where('rv', '==', 1)), s => { docs = s.docs.map(x => ({ id: x.id, ...x.data() })); paint(); check().catch(() => {}); }); }
+  async function refresh() { listen(); paint(); }
   btn.onclick = () => { box.hidden = false; document.body.classList.add('lock'); paint(); };
   document.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return; const d = t.dataset, id = me(), set = (dead, by, v) => updateDoc(ref(rp(dead, by)), v);
@@ -72,7 +72,7 @@ export function createRevival(A) {
     else if (d.ok) await set(d.ok, id, { st: 'done' });
     else if (d.no) await set(d.no, id, { st: 'accepted' });
     else return;
-    await refresh();
+    paint();
   });
-  return { refresh, tick() { if (n++ % 5 == 0) refresh().catch(() => {}); } };
+  return { refresh, tick() { listen(); } };
 }
